@@ -7,7 +7,7 @@ on:
 
 permissions:
   contents: write
-  issues: read
+  issues: write
 
 jobs:
   aggregate:
@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Aggregate validated abx-result issues
+      - name: Aggregate validated ABX issues
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -26,16 +26,39 @@ jobs:
 
           repo = os.environ["REPO"]
           tok = os.environ["GH_TOKEN"]
-          req = urllib.request.Request(
-              f"https://api.github.com/repos/{repo}/issues?labels=abx-result&state=all&per_page=100",
-              headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"},
-          )
-          issues = json.loads(urllib.request.urlopen(req).read().decode("utf-8"))
+          headers = {
+              "Authorization": f"Bearer {tok}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+
+          def gh_req(method, url, payload=None):
+              data = json.dumps(payload).encode("utf-8") if payload is not None else None
+              req = urllib.request.Request(url, data=data, method=method, headers=headers)
+              if data is not None:
+                  req.add_header("Content-Type", "application/json")
+              with urllib.request.urlopen(req) as r:
+                  raw = r.read().decode("utf-8")
+                  return json.loads(raw) if raw.strip() else {}
+
+          # Fetch all non-PR issues across pages (works even when external visitors cannot set labels)
+          issues = []
+          page = 1
+          while True:
+              batch = gh_req("GET", f"https://api.github.com/repos/{repo}/issues?state=all&per_page=100&page={page}")
+              if not batch:
+                  break
+              issues.extend(batch)
+              if len(batch) < 100:
+                  break
+              page += 1
 
           clips = {}
           seen_sessions = set()
           total = 0
           for iss in issues:
+              if "pull_request" in iss:
+                  continue
               body = iss.get("body") or ""
               m = re.search(r"```json\s*(\{.*?\})\s*```", body, flags=re.S)
               if not m:
@@ -55,6 +78,15 @@ jobs:
               pref = str(d.get("preference", "none"))
               if not (cid and 4 <= n <= 50 and 0 <= k <= n and pref in ("ref", "flatflac", "none")):
                   continue
+
+              # Auto-apply abx-result label if missing
+              existing_labels = {l.get("name") for l in iss.get("labels", [])}
+              if "abx-result" not in existing_labels:
+                  try:
+                      gh_req("POST", f"https://api.github.com/repos/{repo}/issues/{iss['number']}/labels", {"labels": ["abx-result"]})
+                  except Exception as exc:
+                      print(f"Warning: could not label issue #{iss['number']}: {exc}")
+
               seen_sessions.add(sid)
               total += 1
               c = clips.setdefault(cid, {"sessions": 0, "trials": 0, "correct": 0, "pref_ref": 0, "pref_flatflac": 0, "pref_none": 0})
