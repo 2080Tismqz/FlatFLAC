@@ -1,0 +1,158 @@
+[
+  {
+    "id": "sqam_08_violin",
+    "source": "EBU SQAM (public test material)",
+    "sr": 44100,
+    "bits": 16,
+    "duration_s": 10.0,
+    "title": {
+      "en": "Solo Violin",
+      "zh": "独奏小提琴",
+      "ja": "独奏バイオリン"
+    },
+    "desc": {
+      "en": "Bowed string harmonics",
+      "zh": "弓弦泛音与微弱尾音",
+      "ja": "弦の倍音と余韻"
+    },
+    "ref_url": "audio/sqam_08_violin_ref.flac",
+    "ref_kbps": 697.3,
+    "saving_pct": 45.1,
+    "snr_db": 55.07,
+    "p10_db": 50.12,
+    "p01_db": 45.98,
+    "cli_mode": "--auto balanced",
+    "encoded_url": "audio/sqam_08_violin_flatflac.flac",
+    "encoded_kbps": 383.0
+  },
+  {
+    "id": "sqam_27_castanets",
+    "source": "EBU SQAM (public test material)",
+    "sr": 44100,
+    "bits": 16,
+    "duration_s": 10.0,
+    "title": {
+      "en": "Castanets",
+      "zh": "响板瞬态",
+      "ja": "カスタネット"
+    },
+    "desc": {
+      "en": "Sharp transients (pre-echo test)",
+      "zh": "极陡瞬态打击（前回声试金石）",
+      "ja": "鋭いトランジェント"
+    },
+    "ref_url": "audio/sqam_27_castanets_ref.flac",
+    "ref_kbps": 621.4,
+    "saving_pct": 28.6,
+    "snr_db": 55.01,
+    "p10_db": 46.9,
+    "p01_db": 44.29,
+    "cli_mode": "--auto balanced",
+    "encoded_url": "audio/sqam_27_castanets_flatflac.flac",
+    "encoded_kbps": 443.7
+  },
+  {
+    "id": "sqam_35_glockenspiel",
+    "source": "EBU SQAM (public test material)",
+    "sr": 44100,
+    "bits": 16,
+    "duration_s": 10.0,
+    "title": {
+      "en": "Glockenspiel",
+      "zh": "钢片琴",
+      "ja": "グロッケンシュピール"
+    },
+    "desc": {
+      "en": "High-frequency metallic bells",
+      "zh": "高频金属钟声泛音",
+      "ja": "高域の金属的な響き"
+    },
+    "ref_url": "audio/sqam_35_glockenspiel_ref.flac",
+    "ref_kbps": 445.9,
+    "saving_pct": 35.6,
+    "snr_db": 55.01,
+    "p10_db": 52.15,
+    "p01_db": 49.42,
+    "cli_mode": "--auto balanced",
+    "encoded_url": "audio/sqam_35_glockenspiel_flatflac.flac",
+    "encoded_kbps": 287.2
+  },
+  {
+    "id": "sqam_39_piano",
+    "source": "EBU SQAM (public test material)",
+    "sr": 44100,
+    "bits": 16,
+    "duration_s": 10.0,
+    "title": {
+      "en": "Solo Piano (Schubert)",
+      "zh": "独奏钢琴",
+      "ja": "独奏ピアノ"
+    },
+    "desc": {
+      "en": "Wide dynamic range & decay",
+      "zh": "宽动态与钢琴衰落尾音",
+      "ja": "広いダイナミックレンジ"
+    },
+    "ref_url": "audio/sqam_39_piano_ref.flac",
+    "ref_kbps": 425.6,
+    "saving_pct": 38.0,
+    "snr_db": 55.02,
+    "p10_db": 48.06,
+    "p01_db": 41.5,
+    "cli_mode": "--auto balanced",
+    "encoded_url": "audio/sqam_39_piano_flatflac.flac",
+    "encoded_kbps": 263.7
+  },
+  {
+    "id": "sqam_49_female_speech",
+    "source": "EBU SQAM (public test material)",
+    "sr": 44100,
+    "bits": 16,
+    "duration_s": 10.0,
+    "title": {
+      "en": "Female Speech (EN)",
+      "zh": "英语女声",
+      "ja": "女性スピーチ（英語）"
+    },
+    "desc": {
+      "en": "Vocal sibilance & clarity",
+      "zh": "人声齿音与通透度",
+      "ja": "歯擦音と明瞭度"
+    },
+    "ref_url": "audio/sqam_49_female_speech_ref.flac",
+    "ref_kbps": 465.4,
+    "saving_pct": 39.4,
+    "snr_db": 55.04,
+    "p10_db": 46.98,
+    "p01_db": 40.23,
+    "cli_mode": "--auto balanced",
+    "encoded_url": "audio/sqam_49_female_speech_flatflac.flac",
+    "encoded_kbps": 282.1
+  },
+  {
+    "id": "sqam_69_abba_pop",
+    "source": "EBU SQAM (public test material)",
+    "sr": 44100,
+    "bits": 16,
+    "duration_s": 10.0,
+    "title": {
+      "en": "Pop Mix (ABBA)",
+      "zh": "流行混音 (ABBA)",
+      "ja": "ポップ・ミックス (ABBA)"
+    },
+    "desc": {
+      "en": "Dense stereo pop mix",
+      "zh": "高密度立体声流行混音",
+      "ja": "高密度ステレオポップ"
+    },
+    "ref_url": "audio/sqam_69_abba_pop_ref.flac",
+    "ref_kbps": 740.0,
+    "saving_pct": 39.9,
+    "snr_db": 55.01,
+    "p10_db": 51.88,
+    "p01_db": 50.12,
+    "cli_mode": "--auto balanced",
+    "encoded_url": "audio/sqam_69_abba_pop_flatflac.flac",
+    "encoded_kbps": 444.5
+  }
+]

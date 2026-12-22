@@ -1,0 +1,18 @@
+name: ABX Listening Result
+description: Submit an anonymized blind ABX listening test result from the FlatFLAC GitHub Pages site.
+title: "[ABX] "
+labels: ["abx-result"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for participating in the open FlatFLAC ABX listening test!
+        If you opened this page from the ABX website, your JSON payload is already filled in — just click **Submit new issue**.
+  - type: textarea
+    id: payload
+    attributes:
+      label: ABX JSON Payload
+      description: Paste the JSON block exported by the FlatFLAC ABX web app.
+      render: json
+    validations:
+      required: true

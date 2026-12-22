@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.pyo
+*.dll
+*.so
+*.exe
+*.deb
+*.zip
+*.tar.gz
+*.wav
+*.wv
+*.npz
+tmp/
+.venv/
+manifest.local.json

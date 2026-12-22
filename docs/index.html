@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlatFLAC — Open ABX Listening Test</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="badge">FlatFLAC</span>
+        <span class="brand-title" data-i18n="title">Open ABX Listening Test</span>
+      </div>
+      <div class="controls-right">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button data-lang="en" class="active">EN</button>
+          <button data-lang="zh">中文</button>
+          <button data-lang="ja">日本語</button>
+        </div>
+        <a class="repo-link" href="https://github.com/2080Tismqz/FlatFLAC" target="_blank" rel="noopener">GitHub ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero card">
+      <h1 data-i18n="hero_h1">Can you tell FlatFLAC apart from lossless FLAC?</h1>
+      <p class="lead" data-i18n="hero_p">
+        All clips below are open EBU SQAM recordings decoded natively in your browser as standard FLAC.
+        A and B are randomly assigned (one is original lossless, one is FlatFLAC). Every trial picks a fresh hidden X.
+        Switch seamlessly between A, B, and X with zero click — then tell us if you can identify X and which you prefer.
+      </p>
+      <div class="notice" data-i18n="hero_notice">
+        Tip: Use headphones in a quiet room. Discrimination ("Which is X?") and Preference ("Which sounds better?") are recorded separately.
+      </div>
+    </section>
+
+    <section class="grid-two">
+      <div class="card">
+        <h2 data-i18n="step1">1. Choose an Open Test Clip (EBU SQAM)</h2>
+        <div id="clip-list" class="clip-list"></div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="step2">2. Session Setup</h2>
+        <div class="form-row">
+          <label for="trial-count" data-i18n="trials_label">Trials per clip</label>
+          <select id="trial-count">
+            <option value="8">8 (quick)</option>
+            <option value="10" selected>10 (recommended)</option>
+            <option value="12">12 (strict)</option>
+            <option value="16">16 (audiophile)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="gear-input" data-i18n="gear_label">Headphones / DAC (optional)</label>
+          <input id="gear-input" type="text" maxlength="80" placeholder="e.g. HD600 + Apple Dongle" />
+        </div>
+        <div class="form-row">
+          <label for="listener-input" data-i18n="listener_label">Nickname (optional, public if submitted)</label>
+          <input id="listener-input" type="text" maxlength="40" placeholder="anonymous" />
+        </div>
+        <button id="start-btn" class="btn primary full" disabled data-i18n="start_btn">Load &amp; Start Blind ABX</button>
+        <p id="load-status" class="muted small"></p>
+      </div>
+    </section>
+
+    <section id="abx-stage" class="card hidden">
+      <div class="stage-head">
+        <div>
+          <h2 id="stage-clip-title"></h2>
+          <p id="stage-progress" class="muted"></p>
+        </div>
+        <div class="volume-box">
+          <label for="volume-slider" data-i18n="vol_label">Volume</label>
+          <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.85" />
+        </div>
+      </div>
+
+      <div class="transport">
+        <button id="btn-play" class="btn secondary" data-i18n="play_btn">▶ Play / Pause (Space)</button>
+        <div class="abx-buttons">
+          <button id="btn-A" class="btn abx-btn" data-src="A">A <span class="key">1</span></button>
+          <button id="btn-B" class="btn abx-btn" data-src="B">B <span class="key">2</span></button>
+          <button id="btn-X" class="btn abx-btn" data-src="X">X <span class="key">3</span></button>
+        </div>
+      </div>
+
+      <div class="scrubber-wrap">
+        <span id="time-cur" class="mono">0.0s</span>
+        <input id="seek-bar" type="range" min="0" max="10" step="0.05" value="0" />
+        <span id="time-dur" class="mono">10.0s</span>
+      </div>
+
+      <div class="loop-row">
+        <label><input type="checkbox" id="loop-toggle" checked /> <span data-i18n="loop_label">Loop clip</span></label>
+        <span class="muted small" data-i18n="shortcuts">Shortcuts: Space = Play/Pause · 1/2/3 = A/B/X</span>
+      </div>
+
+      <hr />
+
+      <div class="vote-box">
+        <h3 data-i18n="q_x">Trial Answer: Which one is X?</h3>
+        <div class="vote-buttons">
+          <button id="vote-xa" class="btn vote-btn">X = A</button>
+          <button id="vote-xb" class="btn vote-btn">X = B</button>
+        </div>
+      </div>
+
+      <div id="pref-box" class="vote-box hidden">
+        <h3 data-i18n="q_pref">Before revealing the answer: Which sounded better / cleaner to you?</h3>
+        <div class="vote-buttons">
+          <button class="btn pref-btn" data-pref="A" data-i18n="pref_a">Prefer A</button>
+          <button class="btn pref-btn" data-pref="none" data-i18n="pref_none">No Preference / Identical</button>
+          <button class="btn pref-btn" data-pref="B" data-i18n="pref_b">Prefer B</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="result-stage" class="card hidden">
+      <h2 data-i18n="res_title">Session Results (Revealed)</h2>
+      <div id="result-summary" class="stat-grid"></div>
+      <div id="result-reveal" class="reveal-box"></div>
+      <div class="action-row">
+        <button id="submit-gh-btn" class="btn primary" data-i18n="submit_gh">Submit Result via GitHub Issue</button>
+        <button id="download-json-btn" class="btn secondary" data-i18n="dl_json">Download JSON</button>
+        <button id="again-btn" class="btn ghost" data-i18n="try_another">Test Another Clip</button>
+      </div>
+      <p class="muted small" data-i18n="submit_note">
+        Submitting opens a pre-filled GitHub Issue on 2080Tismqz/FlatFLAC. A GitHub Action automatically validates and merges results into the community stats below.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="comm_title">Community ABX Results (Collected via GitHub Issues)</h2>
+      <div id="community-box" class="muted small">Loading community stats...</div>
+    </section>
+  </main>
+
+  <footer class="footer container muted small">
+    <span>FlatFLAC · Public EBU SQAM clips only · 100% standard FLAC playback in Web Audio API</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

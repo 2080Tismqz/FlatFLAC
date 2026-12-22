@@ -1,0 +1,86 @@
+name: Aggregate ABX Results
+
+on:
+  issues:
+    types: [opened, edited, labeled, closed, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: read
+
+jobs:
+  aggregate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Aggregate validated abx-result issues
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          from datetime import datetime, timezone
+
+          repo = os.environ["REPO"]
+          tok = os.environ["GH_TOKEN"]
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/issues?labels=abx-result&state=all&per_page=100",
+              headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"},
+          )
+          issues = json.loads(urllib.request.urlopen(req).read().decode("utf-8"))
+
+          clips = {}
+          seen_sessions = set()
+          total = 0
+          for iss in issues:
+              body = iss.get("body") or ""
+              m = re.search(r"```json\s*(\{.*?\})\s*```", body, flags=re.S)
+              if not m:
+                  continue
+              try:
+                  d = json.loads(m.group(1))
+              except Exception:
+                  continue
+              if d.get("schema") != "flatflac-abx-v1":
+                  continue
+              sid = str(d.get("session_id", ""))
+              if not sid or sid in seen_sessions:
+                  continue
+              n = int(d.get("trials", 0))
+              k = int(d.get("correct", -1))
+              cid = str(d.get("clip_id", ""))
+              pref = str(d.get("preference", "none"))
+              if not (cid and 4 <= n <= 50 and 0 <= k <= n and pref in ("ref", "flatflac", "none")):
+                  continue
+              seen_sessions.add(sid)
+              total += 1
+              c = clips.setdefault(cid, {"sessions": 0, "trials": 0, "correct": 0, "pref_ref": 0, "pref_flatflac": 0, "pref_none": 0})
+              c["sessions"] += 1
+              c["trials"] += n
+              c["correct"] += k
+              c["pref_" + pref] += 1
+
+          out = {
+              "schema": "flatflac-abx-aggregate-v1",
+              "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "total_sessions": total,
+              "clips": clips,
+          }
+          with open("docs/community-results.json", "w", encoding="utf-8") as f:
+              json.dump(out, f, indent=2)
+              f.write("\n")
+          print(f"Aggregated {total} sessions across {len(clips)} clips.")
+          PY
+
+      - name: Commit updated community-results.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/community-results.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(abx): update aggregated community ABX results"
+            git push
+          fi
