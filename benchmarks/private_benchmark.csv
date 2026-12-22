@@ -1,23 +1,23 @@
-track_no,genre,title,sr,bits,duration_s,orig_kbps,b440_kbps,b440_snr,b440_p01,b440_rt,b440_mode,auto55_kbps,auto55_snr,auto55_p01,auto55_rt,auto55_exact
-01,electronic,群青 - YOASOBI,48000,24,248.4,1883.7,439.99,47.38,42.28,18.7,standard,539.25,55.02,48.98,3.9,False
-02,sibilance_pop,おもかげ (produced by Vaundy) - milet&Aimer&幾田りら,44100,24,188.1,1653.9,439.99,51.98,46.64,23.6,standard,479.67,55.0,49.9,4.0,False
-03,rock,泥河 - 万能青年旅店,48000,24,348.3,1788.7,440.0,50.57,43.86,21.2,standard,505.6,55.06,48.19,3.8,False
-04,rock,グランドエスケープ - RADWIMPS,44100,24,337.6,1591.1,440.0,54.25,48.75,23.9,standard,448.77,55.02,49.49,3.9,False
-05,quiet_tail,彼女と彼女の猫 Main Theme (Piano Version) - Eminence Symphony Orchestra,44100,24,229.4,1176.4,439.97,73.81,66.25,14.5,standard,252.93,55.08,45.73,3.6,False
-06,pop_sibilance,よかった。 - 當山みれい,48000,24,262.9,1811.4,439.99,49.48,40.52,19.5,standard,515.67,55.03,45.99,3.5,False
-07,electronic,ド屑 - 初音ミク&朝比奈まふゆ&東雲絵名&25時、ナイトコードで。,44100,16,116.7,863.8,439.99,60.36,52.0,24.0,standard,385.52,55.03,46.45,4.4,False
-08,quiet_tail,"One more time, One more chance - 山崎まさよし",44100,16,334.3,908.2,439.99,54.58,48.69,24.2,standard,445.59,55.02,49.33,4.2,False
-09,electronic_sibilance,打上花火 - 米津玄師、DAOKO,48000,24,289.3,1689.7,440.0,51.9,45.23,20.6,standard,481.74,55.06,48.27,3.7,False
-10,rock_pop,后来的我们 - 五月天,48000,24,346.3,1763.0,440.0,53.3,47.12,19.7,standard,459.87,55.01,47.79,3.6,False
-11,quiet_tail,Rain - 秦基博,44100,24,293.1,1611.5,440.0,54.68,46.43,22.1,standard,444.15,55.04,46.79,4.2,False
-12,pop_sibilance,ワンダー - tayori,48000,24,226.5,1909.1,439.99,45.38,38.96,20.2,standard,575.5,55.03,48.62,3.3,False
-13,electronic_pop,G.E.M. 邓紫棋 - 光年之外,44100,16,235.5,1446.8,439.99,56.51,51.67,24.2,standard,423.19,55.03,50.21,4.6,False
-14,rock,天球(そら)のMúsica - Ave Mujica,44100,16,279.5,1069.0,440.0,47.37,43.09,26.2,standard,537.51,55.01,51.0,4.6,False
-15,electronic,Yutoki - 這些藥全都過期了。,44100,24,221.5,1526.6,440.0,62.1,54.13,21.9,standard,359.57,55.01,46.44,4.5,False
-16,electronic,もちうつね 初音ミク - おくすり飲んで寝よう (feat. 初音ミク),48000,24,188.9,1943.1,440.0,42.57,37.95,21.6,standard,611.91,55.0,50.29,3.5,False
-17,pop_sibilance,知更鸟 HOYO-MiX Chevy - 使一颗心免于哀伤,48000,24,202.2,1653.5,440.0,52.61,46.09,21.5,standard,459.53,55.01,46.52,3.7,False
-18,electronic_vocaloid,初音ミク - 初音ミクの消失,44100,16,289.4,1016.1,440.0,49.43,42.69,24.8,standard,514.36,55.02,48.21,4.2,False
-19,electronic_boss,sasakure.UK - the EmpErroR,48000,24,226.3,1899.5,440.0,41.65,36.83,22.2,standard,630.41,55.0,49.55,4.0,False
-20,vocaloid_pop,いよわ MORE MORE JUMP！ MEIKO - きゅうくらりん,44100,16,215.2,1039.9,440.0,49.6,44.53,24.9,standard,511.41,55.02,49.96,4.7,False
-21,orchestral,Eminence Symphony Orchestra - 想い出は遠くの日々,44100,24,250.7,1172.6,440.0,73.23,65.88,21.6,standard,257.14,55.02,44.86,5.0,False
-22,classical_piano,Maurizio Pollini - Beethoven Pathetique Mvt.1,44100,16,513.9,505.1,439.97,75.25,70.2,24.1,rescue,266.11,55.0,46.37,3.8,False
+track_no,genre,title,sr,bits,duration_s,lossless_l8_kbps,b440_kbps,b440_snr,b440_p01,b440_rt,b440_mode,auto55_kbps,auto55_saving_pct,auto55_snr,auto55_p01,auto55_rt,auto55_exact
+01,electronic,群青 - YOASOBI,48000,24,248.4,1859.3,439.99,47.38,42.28,18.7,standard,539.25,71.0,55.02,48.98,3.9,False
+02,sibilance_pop,おもかげ (produced by Vaundy) - milet&Aimer&幾田りら,44100,24,188.1,1634.5,439.99,51.98,46.64,23.6,standard,479.67,70.7,55.0,49.9,4.0,False
+03,rock,泥河 - 万能青年旅店,48000,24,348.3,1770.0,440.0,50.57,43.86,21.2,standard,505.6,71.4,55.06,48.19,3.8,False
+04,rock,グランドエスケープ - RADWIMPS,44100,24,337.6,1573.8,440.0,54.25,48.75,23.9,standard,448.77,71.5,55.02,49.49,3.9,False
+05,quiet_tail,彼女と彼女の猫 Main Theme (Piano Version) - Eminence Symphony Orchestra,44100,24,229.4,1169.3,439.97,73.81,66.25,14.5,standard,252.93,78.4,55.08,45.73,3.6,False
+06,pop_sibilance,よかった。 - 當山みれい,48000,24,262.9,1799.2,439.99,49.48,40.52,19.5,standard,515.67,71.3,55.03,45.99,3.5,False
+07,electronic,ド屑 - 初音ミク&朝比奈まふゆ&東雲絵名&25時、ナイトコードで。,44100,16,116.7,781.1,439.99,60.36,52.0,24.0,standard,385.52,50.6,55.03,46.45,4.4,False
+08,quiet_tail,"One more time, One more chance - 山崎まさよし",44100,16,334.3,886.9,439.99,54.58,48.69,24.2,standard,445.59,49.8,55.02,49.33,4.2,False
+09,electronic_sibilance,打上花火 - 米津玄師、DAOKO,48000,24,289.3,1683.6,440.0,51.9,45.23,20.6,standard,481.74,71.4,55.06,48.27,3.7,False
+10,rock_pop,后来的我们 - 五月天,48000,24,346.3,1750.6,440.0,53.3,47.12,19.7,standard,459.87,73.7,55.01,47.79,3.6,False
+11,quiet_tail,Rain - 秦基博,44100,24,293.1,1600.2,440.0,54.68,46.43,22.1,standard,444.15,72.2,55.04,46.79,4.2,False
+12,pop_sibilance,ワンダー - tayori,48000,24,226.5,1885.8,439.99,45.38,38.96,20.2,standard,575.5,69.5,55.03,48.62,3.3,False
+13,electronic_pop,G.E.M. 邓紫棋 - 光年之外,44100,16,235.5,855.6,439.99,56.51,51.67,24.2,standard,423.19,50.5,55.03,50.21,4.6,False
+14,rock,天球(そら)のMúsica - Ave Mujica,44100,16,279.5,1058.5,440.0,47.37,43.09,26.2,standard,537.51,49.2,55.01,51.0,4.6,False
+15,electronic,Yutoki - 這些藥全都過期了。,44100,24,221.5,1496.8,440.0,62.1,54.13,21.9,standard,359.57,76.0,55.01,46.44,4.5,False
+16,electronic,もちうつね 初音ミク - おくすり飲んで寝よう (feat. 初音ミク),48000,24,188.9,1916.2,440.0,42.57,37.95,21.6,standard,611.91,68.1,55.0,50.29,3.5,False
+17,pop_sibilance,知更鸟 HOYO-MiX Chevy - 使一颗心免于哀伤,48000,24,202.2,1628.2,440.0,52.61,46.09,21.5,standard,459.53,71.8,55.01,46.52,3.7,False
+18,electronic_vocaloid,初音ミク - 初音ミクの消失,44100,16,289.4,994.7,440.0,49.43,42.69,24.8,standard,514.36,48.3,55.02,48.21,4.2,False
+19,electronic_boss,sasakure.UK - the EmpErroR,48000,24,226.3,1884.8,440.0,41.65,36.83,22.2,standard,630.41,66.6,55.0,49.55,4.0,False
+20,vocaloid_pop,いよわ MORE MORE JUMP！ MEIKO - きゅうくらりん,44100,16,215.2,1024.9,440.0,49.6,44.53,24.9,standard,511.41,50.1,55.02,49.96,4.7,False
+21,orchestral,Eminence Symphony Orchestra - 想い出は遠くの日々,44100,24,250.7,1165.1,440.0,73.23,65.88,21.6,standard,257.14,77.9,55.02,44.86,5.0,False
+22,classical_piano,Maurizio Pollini - Beethoven Pathetique Mvt.1,44100,16,513.9,461.1,439.97,75.25,70.2,24.1,rescue,266.11,42.3,55.0,46.37,3.8,False
