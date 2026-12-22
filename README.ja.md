@@ -108,4 +108,4 @@ sh cli/debian.sh
 ```
 
 Windows（`libFLAC 1.5.0`）と Debian（`libflac12 1.4.2`）間でデコード PCM の完全一致（`max_abs_diff = 0`）を検証済み。  
-[MIT License](LICENSE)。公開 ABX 音源は EBU SQAM テスト素材を使用しています。
+[Apache License 2.0](LICENSE)。公開 ABX 音源は EBU SQAM テスト素材を使用しています。

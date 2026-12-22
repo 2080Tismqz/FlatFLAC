@@ -110,4 +110,4 @@ sh cli/debian.sh
 ```
 
 Windows（`libFLAC 1.5.0`）与 Debian（`libflac12 1.4.2`）交叉解码 PCM 逐样本一致（`max_abs_diff = 0`）。  
-源码基于 [MIT License](LICENSE) 开源；公开 ABX 音频来自 EBU SQAM 测试素材。
+源码基于 [Apache License 2.0](LICENSE) 开源；公开 ABX 音频来自 EBU SQAM 测试素材。

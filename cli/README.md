@@ -110,4 +110,4 @@ sh cli/debian.sh
 ```
 
 Cross-platform Windows (`libFLAC 1.5.0`) ↔ Debian (`libflac12 1.4.2`) decoded PCM parity verified (`max_abs_diff = 0`).  
-Licensed under the [MIT License](LICENSE). Open ABX audio clips are sourced from EBU SQAM test material.
+Licensed under the [Apache License 2.0](LICENSE). Open ABX audio clips are sourced from EBU SQAM test material.
