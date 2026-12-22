@@ -1,6 +1,15 @@
 {
   "schema": "flatflac-abx-aggregate-v1",
-  "updated_utc": "2026-12-22T12:47:06Z",
-  "total_sessions": 0,
-  "clips": {}
+  "updated_utc": "2026-12-22T12:50:22Z",
+  "total_sessions": 1,
+  "clips": {
+    "sqam_49_female_speech": {
+      "sessions": 1,
+      "trials": 10,
+      "correct": 4,
+      "pref_ref": 0,
+      "pref_flatflac": 1,
+      "pref_none": 0
+    }
+  }
 }
