@@ -1,8 +1,16 @@
 {
   "schema": "flatflac-abx-aggregate-v1",
-  "updated_utc": "2026-12-22T15:19:48Z",
-  "total_sessions": 4,
+  "updated_utc": "2026-12-22T15:25:49Z",
+  "total_sessions": 5,
   "clips": {
+    "sqam_08_violin": {
+      "sessions": 1,
+      "trials": 8,
+      "correct": 4,
+      "pref_ref": 1,
+      "pref_flatflac": 0,
+      "pref_none": 0
+    },
     "sqam_49_female_speech": {
       "sessions": 3,
       "trials": 30,
