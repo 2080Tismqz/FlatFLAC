@@ -36,12 +36,12 @@ flatflac input.flac output.flac --auto balanced --json
 
 ## Method
 
-1. **Integer Lattice Quantization (C + Rust, 0 parameters)**: Maps each 2,048-sample stereo frame onto a $2^s$ integer lattice, switching per frame between independent L/R and exact integer Mid-Side lifting (with overflow fallback to L/R). No psychoacoustic noise shaping or feedback filtering.
+1. **Integer Lattice Quantization (C + Rust, 0 parameters)**: Maps each 2,048-sample stereo frame onto a power-of-two (`2^s`) integer lattice, switching per frame between independent L/R and exact integer Mid-Side lifting (with overflow fallback to L/R). No psychoacoustic noise shaping or feedback filtering.
 2. **Real `libFLAC -8` Metering**: Encodes candidate frames with standard `libFLAC -8` and caches `(frame_index, shift)` packets across rate/SNR probes.
-3. **Whole-Track Lagrangian Allocation ($\alpha = 0.8$)**: Solves a single file-wide rate–distortion budget across all frames, shifting bytes from quiet/simple passages to dense passages.
+3. **Whole-Track Lagrangian Allocation (α = 0.8)**: Solves a single file-wide rate–distortion budget across all frames, shifting bytes from quiet/simple passages to dense passages.
 4. **Near-Lossless Low-Shift Rescue**: Runs one extra low-shift pass (`k = 2`) when candidate windows degenerate on wide-dynamic audio (e.g., solo piano), accepting it only if total bytes stay within budget and both global MSE and P01 tail SNR improve.
 
-*(See [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md) for Mid-Side/$\alpha$ ablations, FSLAC comparison, and the 3 discontinued neural network iterations.)*
+*(See [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md) for Mid-Side / α ablations, FSLAC comparison, and the 3 discontinued neural network iterations.)*
 
 ---
 
@@ -66,7 +66,7 @@ Evaluated on 6 locked stereo masters (4×24-bit + 2×16-bit, 44.1/48 kHz; common
 </p>
 
 ### 2. Whole-Track vs. Local Chunk Allocation
-On a 24-bit/48 kHz vocal track at 440 kbps, whole-track allocation gains **+8.83 dB** full-band SNR (`52.59` vs. `43.76 dB`) over 5.46 s chunk-budgeted allocation under identical `libFLAC -8`, L/R+M/S candidates, and $\alpha = 0.8$ (and **+9.32 dB** over the earlier L/R-only `libFLAC -5` chunk-fixed baseline at `43.27 dB`):
+On a 24-bit/48 kHz vocal track at 440 kbps, whole-track allocation gains **+8.83 dB** full-band SNR (`52.59` vs. `43.76 dB`) over 5.46 s chunk-budgeted allocation under identical `libFLAC -8`, L/R+M/S candidates, and α = 0.8 (and **+9.32 dB** over the earlier L/R-only `libFLAC -5` chunk-fixed baseline at `43.27 dB`):
 
 <p align="center">
   <img src="docs/assets/allocation.png" alt="Whole-track vs chunk-budgeted rate and SNR profile" width="86%" />

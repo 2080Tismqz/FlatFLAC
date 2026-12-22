@@ -131,6 +131,7 @@ function applyLang(l) {
     if (I18N[l][key]) el.textContent = I18N[l][key];
   });
   renderClips();
+  loadCommunity();
   if (session && !session.done) updateStageHeader();
 }
 

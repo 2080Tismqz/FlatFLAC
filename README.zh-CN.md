@@ -36,12 +36,12 @@ flatflac input.flac output.flac --auto balanced --json
 
 ## 算法流程
 
-1. **整数格点量化（C + Rust，0 参数）**：将每 2,048 样本帧映射至 $2^s$ 整数格点，逐帧在独立 L/R 与精确整数 Mid-Side 提升间离散切换（溢出时自动回退 L/R），不做心理声学噪声整形或因果反馈滤波。
+1. **整数格点量化（C + Rust，0 参数）**：将每 2,048 样本帧映射至 `2^s` 整数格点，逐帧在独立 L/R 与精确整数 Mid-Side 提升间离散切换（溢出时自动回退 L/R），不做心理声学噪声整形或因果反馈滤波。
 2. **真实 `libFLAC -8` 字节计价**：使用标准 `libFLAC -8` 实测候选帧字节数，并在多次预算探测间按 `(frame_index, shift)` 缓存复用帧包。
-3. **整曲拉格朗日分配（$\alpha = 0.8$）**：在整曲维度求解统一率失真预算，将安静简单段落省下的字节分配给高密度复杂段落。
+3. **整曲拉格朗日分配（α = 0.8）**：在整曲维度求解统一率失真预算，将安静简单段落省下的字节分配给高密度复杂段落。
 4. **近无损低移位补救**：当宽动态音频（如独奏钢琴）导致候选窗口在零移位端退化时，追加一次低移位（`k = 2`）探测，仅在总字节不超限且全局 MSE 与 P01 尾段 SNR 均改善时采纳。
 
-*（Mid-Side 与 $\alpha$ 消融、FSLAC 对比以及三代神经网络被淘汰的完整实证见 [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)。）*
+*（Mid-Side 与 α 消融、FSLAC 对比以及三代神经网络被淘汰的完整实证见 [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)。）*
 
 ---
 
@@ -66,7 +66,7 @@ flatflac input.flac output.flac --auto balanced --json
 </p>
 
 ### 2. 整曲分配 vs. 局部分块预算
-在 24-bit/48 kHz 人声曲 440 kbps 下，在完全相同的 `libFLAC -8`、L/R+M/S 候选集与 $\alpha = 0.8$ 条件下，整曲分配相比 5.46 秒局部分块预算单变量提升 **+8.83 dB** 全频 SNR（`52.59` vs. `43.76 dB`；相对更早的仅 L/R + `libFLAC -5` 局部基线 `43.27 dB` 提升 **+9.32 dB**）：
+在 24-bit/48 kHz 人声曲 440 kbps 下，在完全相同的 `libFLAC -8`、L/R+M/S 候选集与 α = 0.8 条件下，整曲分配相比 5.46 秒局部分块预算单变量提升 **+8.83 dB** 全频 SNR（`52.59` vs. `43.76 dB`；相对更早的仅 L/R + `libFLAC -5` 局部基线 `43.27 dB` 提升 **+9.32 dB**）：
 
 <p align="center">
   <img src="docs/assets/allocation.png" alt="整曲预算分配与 5.46 秒分块预算对比" width="86%" />
