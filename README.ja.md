@@ -57,7 +57,7 @@ flatflac input.flac output.flac --auto balanced --json
 | **24-bit vs. lossyWAV + FLAC -8** | **−30.23%** | **−29.21%** | **−16.27%** | **−31.91%** | **−33.20%** | +4.95% |
 | **16-bit vs. lossyWAV + FLAC -8** | **−30.01%** | **−29.39%** | **−6.42%** | **−32.18%** | **−36.26%** | +6.85% |
 
-- **HF LSD 弱点分解**：WavPack 比の HF LSD 純差分の **95.84%** は、原音レベル **−80 dB 未満の 12–20 kHz 帯域** に集中しています（[詳細図](docs/DESIGN_NOTES.md#4-hf-lsd-weak-spot-decomposition)）。
+- **HF LSD が高い理由（`+16.79%` / `+18.25%`）**：高域ロールオフやローパスフィルタによるものでは**ありません**。HF LSD は対数比の誤差指標（低いほど良好）で、ほぼ無音の帯域にも大きい音と同程度の重みがかかります。WavPack との差分の **95.84%** は **12–20 kHz かつ −80 dB 未満の微小な谷** に集中しており、フラットな量子化ノイズが対数比を押し上げています（研究ブランチの公開 24-bit/96 kHz 6 曲では WavPack 比 **−7.29%** に逆転；[分解図](docs/assets/joint.png)）。聴感の確認は [Open ABX テスト](https://2080tismqz.github.io/FlatFLAC/) から行えます。
 
 <p align="center">
   <img src="docs/assets/rd_ib.png" alt="未知 6 曲の 0-20 kHz SNR レート歪み曲線" width="90%" />

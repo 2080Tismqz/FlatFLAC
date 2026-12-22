@@ -59,7 +59,7 @@ flatflac input.flac output.flac --auto balanced --json
 | **24-bit vs. lossyWAV + FLAC -8** | **−30.23%** | **−29.21%** | **−16.27%** | **−31.91%** | **−33.20%** | +4.95% |
 | **16-bit vs. lossyWAV + FLAC -8** | **−30.01%** | **−29.39%** | **−6.42%** | **−32.18%** | **−36.26%** | +6.85% |
 
-- **HF LSD 短板分解**：相对 WavPack 的 HF LSD 净差距中，**95.84%** 落在 **12–20 kHz 且原曲电平低于 −80 dB** 的极弱频谷（平坦白噪在无信号高频谷推高对数比值，详见 [热力图分解](docs/DESIGN_NOTES.md#4-hf-lsd-weak-spot-decomposition)）。
+- **HF LSD 偏高原因（`+16.79%` / `+18.25%`）**：**并非**高频滚降或低通切频。HF LSD 是对数比值误差指标（越低越好），对近乎静音的频段与大音量主频段赋予相近权重；相对 WavPack 的净差距中有 **95.84%** 来自 **12–20 kHz 且低于 −80 dB 的微弱谷值**，系平坦量化底噪拉高了对数比值（在研究分支的 6 首公开 24-bit/96 kHz 子集上，相对 WavPack 的 HF LSD 反而为 **−7.29%**；[分解图](docs/assets/joint.png)）。高频听感可直接通过 [Open ABX 盲测](https://2080tismqz.github.io/FlatFLAC/) 验证。
 
 <p align="center">
   <img src="docs/assets/rd_ib.png" alt="6 首未见封存母带 0-20 kHz 带内 SNR 率失真曲线" width="90%" />

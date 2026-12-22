@@ -59,7 +59,7 @@ Evaluated on 6 locked stereo masters (4×24-bit + 2×16-bit, 44.1/48 kHz; common
 | **24-bit vs. lossyWAV + FLAC -8** | **−30.23%** | **−29.21%** | **−16.27%** | **−31.91%** | **−33.20%** | +4.95% |
 | **16-bit vs. lossyWAV + FLAC -8** | **−30.01%** | **−29.39%** | **−6.42%** | **−32.18%** | **−36.26%** | +6.85% |
 
-- **HF LSD weak spot**: **95.84%** of the net HF LSD gap vs. WavPack originates in **12–20 kHz bins below −80 dB** reference level, where flat quantization noise increases log-ratio distance in near-silent troughs ([decomposition plot](docs/DESIGN_NOTES.md#4-hf-lsd-weak-spot-decomposition)).
+- **Why HF LSD is higher (`+16.79%` / `+18.25%`)**: **Not** high-frequency roll-off or low-pass filtering. HF LSD is a log-ratio error metric (lower is better) that weights near-silent troughs similarly to loud bins; **95.84%** of the net gap vs. WavPack originates in **12–20 kHz bins below −80 dB**, where flat quantization noise raises the log ratio (on the research 6-track public 24-bit/96 kHz panel, HF LSD reverses to **−7.29%** vs. WavPack; [decomposition plot](docs/assets/joint.png)). For a direct ear check, see the [Open ABX Test](https://2080tismqz.github.io/FlatFLAC/).
 
 <p align="center">
   <img src="docs/assets/rd_ib.png" alt="Unseen 6-track 0-20 kHz SNR vs actual file bitrate" width="90%" />
