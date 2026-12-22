@@ -34,6 +34,12 @@ const I18N = {
     stat_pref: "Preference",
     stat_save: "Size Saved",
     no_comm: "No community submissions yet — be the first to submit a blind test!",
+    comm_meta: (n, t) => `Validated sessions: <strong>${n}</strong> · Updated ${t}`,
+    th_clip: "Clip",
+    th_n: "N",
+    th_acc: "Correct",
+    th_p: "p-val",
+    th_pref: "Pref (Ref/Tie/Flat)",
   },
   zh: {
     title: "公开集 ABX 盲听测试",
@@ -68,6 +74,12 @@ const I18N = {
     stat_pref: "听感偏好",
     stat_save: "体积节省",
     no_comm: "暂时还没有社区记录——欢迎提交第一份盲听结果！",
+    comm_meta: (n, t) => `已验证记录：<strong>${n}</strong> 份 · 更新于 ${t}`,
+    th_clip: "曲目",
+    th_n: "次",
+    th_acc: "正确率",
+    th_p: "p 值",
+    th_pref: "偏好(原/无/Flat)",
   },
   ja: {
     title: "オープン ABX ブラインドテスト",
@@ -102,6 +114,12 @@ const I18N = {
     stat_pref: "好み",
     stat_save: "容量削減",
     no_comm: "まだ投稿がありません。最初のテスト結果をぜひ送信してください！",
+    comm_meta: (n, t) => `検証済み：<strong>${n}</strong> 件 · 更新 ${t}`,
+    th_clip: "音源",
+    th_n: "件",
+    th_acc: "正答率",
+    th_p: "p 値",
+    th_pref: "好み(原/無/Flat)",
   },
 };
 
@@ -131,7 +149,7 @@ function applyLang(l) {
     if (I18N[l][key]) el.textContent = I18N[l][key];
   });
   renderClips();
-  loadCommunity();
+  renderCommunity();
   if (session && !session.done) updateStageHeader();
 }
 
@@ -416,27 +434,39 @@ function downloadJson() {
   a.click();
 }
 
-async function loadCommunity() {
+let communityCache = null;
+
+function renderCommunity() {
   const box = document.getElementById("community-box");
+  const data = communityCache;
+  if (!data || !data.clips || Object.keys(data.clips).length === 0) {
+    box.textContent = I18N[lang].no_comm;
+    return;
+  }
+  const t = I18N[lang];
+  const updated = (data.updated_utc || "").replace("T", " ").replace(/:\d\dZ$/, " UTC");
+  const titleMap = Object.fromEntries(clips.map((c) => [c.id, c.title[lang] || c.title.en]));
+  let html = `<p class="small comm-meta">${t.comm_meta(data.total_sessions, updated)}</p>`;
+  html += `<div class="table-wrap"><table class="comm-table"><thead><tr><th>${t.th_clip}</th><th class="num">${t.th_n}</th><th class="num">${t.th_acc}</th><th class="num">${t.th_p}</th><th class="num">${t.th_pref}</th></tr></thead><tbody>`;
+  for (const [cid, s] of Object.entries(data.clips)) {
+    const p = binomPValue(s.correct, s.trials);
+    const pct = Math.round((100 * s.correct) / s.trials);
+    const label = titleMap[cid] || cid;
+    html += `<tr><td class="clip-col" title="${cid}">${label}</td><td class="num">${s.sessions}</td><td class="num">${s.correct}/${s.trials} (${pct}%)</td><td class="num">${p < 0.001 ? "<0.001" : p.toFixed(3)}</td><td class="num">${s.pref_ref}/${s.pref_none}/${s.pref_flatflac}</td></tr>`;
+  }
+  html += "</tbody></table></div>";
+  box.innerHTML = html;
+}
+
+async function loadCommunity() {
   try {
     const r = await fetch("community-results.json?t=" + Date.now());
     if (!r.ok) throw new Error("missing");
-    const data = await r.json();
-    if (!data.clips || Object.keys(data.clips).length === 0) {
-      box.textContent = I18N[lang].no_comm;
-      return;
-    }
-    let html = `<p class="small">Total validated sessions: <strong>${data.total_sessions}</strong> (updated ${data.updated_utc})</p>`;
-    html += `<table class="comm-table"><thead><tr><th>Clip</th><th>Sessions</th><th>Correct / Trials</th><th>Overall p</th><th>Pref: Orig / None / FlatFLAC</th></tr></thead><tbody>`;
-    for (const [cid, s] of Object.entries(data.clips)) {
-      const p = binomPValue(s.correct, s.trials);
-      html += `<tr><td><code>${cid}</code></td><td>${s.sessions}</td><td>${s.correct} / ${s.trials} (${((100 * s.correct) / s.trials).toFixed(1)}%)</td><td>${p < 0.001 ? "<0.001" : p.toFixed(3)}</td><td>${s.pref_ref} / ${s.pref_none} / ${s.pref_flatflac}</td></tr>`;
-    }
-    html += "</tbody></table>";
-    box.innerHTML = html;
+    communityCache = await r.json();
   } catch (_) {
-    box.textContent = I18N[lang].no_comm;
+    communityCache = null;
   }
+  renderCommunity();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
