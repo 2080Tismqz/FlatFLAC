@@ -57,6 +57,8 @@ jobs:
           devices = {}
           other_devices = {}
           DEVICE_TYPES = {"over_ear", "iem", "bluetooth", "speakers", "builtin", "other"}
+          for _cat, _types in {"headphone": ["over_ear", "iem", "bt_over", "tws", "bone", "other"], "speaker": ["desktop", "monitor", "soundbar", "hifi", "other"], "builtin": ["laptop", "phone", "other"]}.items():
+              DEVICE_TYPES |= {f"{_cat}_{_t}" for _t in _types}
           seen_sessions = set()
           total = 0
           for iss in issues:
@@ -89,12 +91,12 @@ jobs:
               if d.get("schema") == "flatflac-abx-v2":
                   dev = str(d.get("device_type", "")).strip()
                   other = str(d.get("device_other", "")).strip()
-                  if dev not in DEVICE_TYPES or (dev == "other" and not other):
+                  if dev not in DEVICE_TYPES or (dev.endswith("other") and not other):
                       existing_labels = {l.get("name") for l in iss.get("labels", [])}
                       if "abx-invalid" not in existing_labels:
                           try:
                               gh_req("POST", f"https://api.github.com/repos/{repo}/issues/{iss['number']}/labels", {"labels": ["abx-invalid"]})
-                              gh_req("POST", f"https://api.github.com/repos/{repo}/issues/{iss['number']}/comments", {"body": "This ABX submission was **not counted**: `device_type` is required (one of " + ", ".join(sorted(DEVICE_TYPES)) + "; `other` also needs a non-empty `device_other`). Please redo the test from the ABX page and select your playback device."})
+                              gh_req("POST", f"https://api.github.com/repos/{repo}/issues/{iss['number']}/comments", {"body": "This ABX submission was **not counted**: `device_type` is required (one of " + ", ".join(sorted(DEVICE_TYPES)) + "; any `*other` type also needs a non-empty `device_other`). Please redo the test from the ABX page and select your playback device."})
                           except Exception as exc:
                               print(f"Warning: could not flag issue #{iss['number']}: {exc}")
                       continue
@@ -120,7 +122,7 @@ jobs:
               devices[dev] = devices.get(dev, 0) + 1
               c.setdefault("devices", {})
               c["devices"][dev] = c["devices"].get(dev, 0) + 1
-              if dev == "other" and other:
+              if dev.endswith("other") and other:
                   key = other.lower()[:60]
                   other_devices[key] = other_devices.get(key, 0) + 1
 

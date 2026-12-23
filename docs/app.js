@@ -168,6 +168,117 @@ const I18N = {
   },
 };
 
+
+// Two-level device picker: category -> specific type (+ optional model free text)
+const DEV_CATS = {
+  headphone: ["over_ear", "iem", "bt_over", "tws", "bone", "other"],
+  speaker: ["desktop", "monitor", "soundbar", "hifi", "other"],
+  builtin: ["laptop", "phone", "other"],
+  other: [],
+};
+const DEV_I18N = {
+  en: {
+    ph_cat: "\u2014 1) Select device category \u2014",
+    ph_type: "\u2014 2) Select specific type \u2014",
+    cat: { headphone: "Headphones / earphones", speaker: "Speakers", builtin: "Built-in laptop / phone / tablet speakers", other: "Other (please specify)" },
+    type: {
+      headphone_over_ear: "Wired over-ear / on-ear", headphone_iem: "Wired in-ear (IEM / earbuds)", headphone_bt_over: "Bluetooth over-ear / on-ear",
+      headphone_tws: "True-wireless earbuds (TWS)", headphone_bone: "Bone-conduction / open-ear", headphone_other: "Other headphones (please specify)",
+      speaker_desktop: "Desktop / PC speakers", speaker_monitor: "Studio monitors", speaker_soundbar: "Soundbar / TV / Bluetooth speaker",
+      speaker_hifi: "Hi-Fi bookshelf / floor-standing", speaker_other: "Other speakers (please specify)",
+      builtin_laptop: "Laptop built-in", builtin_phone: "Phone / tablet built-in", builtin_other: "Other built-in (please specify)",
+      other: "Other (please specify)",
+    },
+    other_ph: "Describe your device (required)",
+    gear_ph: "e.g. HD600 + Apple dongle (optional)",
+    listener_ph: "anonymous",
+    t8: "8 (quick)", t10: "10 (recommended)", t12: "12 (strict)", t16: "16 (audiophile)",
+  },
+  zh: {
+    ph_cat: "\u2014 \u7b2c\u4e00\u6b65\uff1a\u9009\u62e9\u8bbe\u5907\u5927\u7c7b \u2014",
+    ph_type: "\u2014 \u7b2c\u4e8c\u6b65\uff1a\u9009\u62e9\u5177\u4f53\u7c7b\u578b \u2014",
+    cat: { headphone: "\u8033\u673a", speaker: "\u97f3\u7bb1", builtin: "\u7b14\u8bb0\u672c / \u624b\u673a / \u5e73\u677f\u5185\u7f6e\u626c\u58f0\u5668", other: "\u5176\u4ed6\uff08\u8bf7\u586b\u5199\uff09" },
+    type: {
+      headphone_over_ear: "\u6709\u7ebf\u5934\u6234\u5f0f / \u8033\u7f69\u5f0f", headphone_iem: "\u6709\u7ebf\u5165\u8033\u5f0f\uff08IEM / \u8033\u585e\uff09", headphone_bt_over: "\u84dd\u7259\u5934\u6234\u5f0f",
+      headphone_tws: "\u771f\u65e0\u7ebf\u8033\u673a\uff08TWS\uff09", headphone_bone: "\u9aa8\u4f20\u5bfc / \u5f00\u653e\u5f0f\u4f69\u6234", headphone_other: "\u5176\u4ed6\u8033\u673a\uff08\u8bf7\u586b\u5199\uff09",
+      speaker_desktop: "\u684c\u9762 / \u7535\u8111\u97f3\u7bb1", speaker_monitor: "\u76d1\u542c\u97f3\u7bb1", speaker_soundbar: "\u56de\u58f0\u58c1 / \u7535\u89c6 / \u84dd\u7259\u97f3\u7bb1",
+      speaker_hifi: "Hi-Fi \u4e66\u67b6\u7bb1 / \u843d\u5730\u7bb1", speaker_other: "\u5176\u4ed6\u97f3\u7bb1\uff08\u8bf7\u586b\u5199\uff09",
+      builtin_laptop: "\u7b14\u8bb0\u672c\u5185\u7f6e", builtin_phone: "\u624b\u673a / \u5e73\u677f\u5185\u7f6e", builtin_other: "\u5176\u4ed6\u5185\u7f6e\uff08\u8bf7\u586b\u5199\uff09",
+      other: "\u5176\u4ed6\uff08\u8bf7\u586b\u5199\uff09",
+    },
+    other_ph: "\u8bf7\u63cf\u8ff0\u4f60\u7684\u8bbe\u5907\uff08\u5fc5\u586b\uff09",
+    gear_ph: "\u578b\u53f7\uff0c\u5982 HD600 + \u82f9\u679c\u5c0f\u5c3e\u5df4\uff08\u9009\u586b\uff09",
+    listener_ph: "\u533f\u540d",
+    t8: "8\uff08\u5feb\u901f\uff09", t10: "10\uff08\u63a8\u8350\uff09", t12: "12\uff08\u4e25\u683c\uff09", t16: "16\uff08\u53d1\u70e7\u53cb\uff09",
+  },
+  ja: {
+    ph_cat: "\u2014 \u2460 \u30c7\u30d0\u30a4\u30b9\u306e\u5927\u5206\u985e\u3092\u9078\u629e \u2014",
+    ph_type: "\u2014 \u2461 \u5177\u4f53\u7684\u306a\u7a2e\u985e\u3092\u9078\u629e \u2014",
+    cat: { headphone: "\u30d8\u30c3\u30c9\u30db\u30f3 / \u30a4\u30e4\u30db\u30f3", speaker: "\u30b9\u30d4\u30fc\u30ab\u30fc", builtin: "PC / \u30b9\u30de\u30db / \u30bf\u30d6\u30ec\u30c3\u30c8\u5185\u8535\u30b9\u30d4\u30fc\u30ab\u30fc", other: "\u305d\u306e\u4ed6\uff08\u5165\u529b\uff09" },
+    type: {
+      headphone_over_ear: "\u6709\u7dda\u30aa\u30fc\u30d0\u30fc\u30a4\u30e4\u30fc / \u30aa\u30f3\u30a4\u30e4\u30fc", headphone_iem: "\u6709\u7dda\u30a4\u30f3\u30a4\u30e4\u30fc\uff08IEM / \u30a4\u30e4\u30db\u30f3\uff09", headphone_bt_over: "Bluetooth \u30aa\u30fc\u30d0\u30fc\u30a4\u30e4\u30fc",
+      headphone_tws: "\u5b8c\u5168\u30ef\u30a4\u30e4\u30ec\u30b9\u30a4\u30e4\u30db\u30f3\uff08TWS\uff09", headphone_bone: "\u9aa8\u4f1d\u5c0e / \u30aa\u30fc\u30d7\u30f3\u30a4\u30e4\u30fc", headphone_other: "\u305d\u306e\u4ed6\u30d8\u30c3\u30c9\u30db\u30f3\uff08\u5165\u529b\uff09",
+      speaker_desktop: "\u30c7\u30b9\u30af\u30c8\u30c3\u30d7 / PC \u30b9\u30d4\u30fc\u30ab\u30fc", speaker_monitor: "\u30b9\u30bf\u30b8\u30aa\u30e2\u30cb\u30bf\u30fc", speaker_soundbar: "\u30b5\u30a6\u30f3\u30c9\u30d0\u30fc / TV / Bluetooth \u30b9\u30d4\u30fc\u30ab\u30fc",
+      speaker_hifi: "Hi-Fi \u30d6\u30c3\u30af\u30b7\u30a7\u30eb\u30d5 / \u30d5\u30ed\u30a2\u30b9\u30bf\u30f3\u30c9", speaker_other: "\u305d\u306e\u4ed6\u30b9\u30d4\u30fc\u30ab\u30fc\uff08\u5165\u529b\uff09",
+      builtin_laptop: "\u30ce\u30fc\u30c8 PC \u5185\u8535", builtin_phone: "\u30b9\u30de\u30db / \u30bf\u30d6\u30ec\u30c3\u30c8\u5185\u8535", builtin_other: "\u305d\u306e\u4ed6\u5185\u8535\uff08\u5165\u529b\uff09",
+      other: "\u305d\u306e\u4ed6\uff08\u5165\u529b\uff09",
+    },
+    other_ph: "\u30c7\u30d0\u30a4\u30b9\u3092\u8a18\u8ff0\uff08\u5fc5\u9808\uff09",
+    gear_ph: "\u578b\u756a\u3001\u4f8b\uff1aHD600 + Apple \u30c9\u30f3\u30b0\u30eb\uff08\u4efb\u610f\uff09",
+    listener_ph: "\u533f\u540d",
+    t8: "8\uff08\u30af\u30a4\u30c3\u30af\uff09", t10: "10\uff08\u304a\u3059\u3059\u3081\uff09", t12: "12\uff08\u53b3\u5bc6\uff09", t16: "16\uff08\u30aa\u30fc\u30c7\u30a3\u30aa\u30d5\u30a1\u30a4\u30eb\uff09",
+  },
+};
+for (const l of Object.keys(DEV_I18N)) {
+  const d = DEV_I18N[l];
+  I18N[l].other_ph_dev = d.other_ph;
+  Object.assign(I18N[l], { dev_other_ph: d.other_ph, gear_ph: d.gear_ph, listener_ph: d.listener_ph, t8: d.t8, t10: d.t10, t12: d.t12, t16: d.t16 });
+}
+function devLabel(key) {
+  const d = DEV_I18N[lang];
+  if (key === "legacy") return "?";
+  if (d.type[key]) return d.type[key];
+  return key;
+}
+function renderDevicePicker() {
+  const d = DEV_I18N[lang];
+  const catSel = document.getElementById("device-cat");
+  const typeSel = document.getElementById("device-type");
+  const prevCat = catSel.value;
+  const prevType = typeSel.value;
+  catSel.innerHTML = `<option value="">${d.ph_cat}</option>` + Object.keys(DEV_CATS).map((c) => `<option value="${c}">${d.cat[c]}</option>`).join("");
+  catSel.value = prevCat;
+  fillTypeOptions(prevType);
+}
+function fillTypeOptions(preselect = "") {
+  const d = DEV_I18N[lang];
+  const cat = document.getElementById("device-cat").value;
+  const typeSel = document.getElementById("device-type");
+  const other = document.getElementById("device-other");
+  if (!cat || cat === "other") {
+    typeSel.classList.add("hidden");
+    typeSel.innerHTML = "";
+  } else {
+    typeSel.classList.remove("hidden");
+    typeSel.innerHTML = `<option value="">${d.ph_type}</option>` + DEV_CATS[cat].map((t) => `<option value="${cat}_${t}">${d.type[cat + "_" + t]}</option>`).join("");
+    typeSel.value = preselect;
+  }
+  const key = currentDeviceKey();
+  other.classList.toggle("hidden", !(key && key.endsWith("other")));
+}
+function currentDeviceKey() {
+  const cat = document.getElementById("device-cat").value;
+  if (!cat) return "";
+  if (cat === "other") return "other";
+  return document.getElementById("device-type").value;
+}
+
+const RESULT_I18N = {
+  en: { none: "No Preference", ref: "Original Lossless", reveal: "Blind Mapping Revealed:", orig_flac: "Original Lossless FLAC", specs: "Objective Clip Specs:", specs_body: (a, b, snr) => `Lossless ${a} kbps vs FlatFLAC ${b} kbps (Full-band SNR ${snr} dB).` },
+  zh: { none: "\u65e0\u504f\u597d", ref: "\u539f\u7248\u65e0\u635f", reveal: "\u76f2\u6d4b\u6620\u5c04\u5df2\u63ed\u6653\uff1a", orig_flac: "\u539f\u7248\u65e0\u635f FLAC", specs: "\u5ba2\u89c2\u53c2\u6570\uff1a", specs_body: (a, b, snr) => `\u65e0\u635f ${a} kbps vs FlatFLAC ${b} kbps\uff08\u5168\u9891 SNR ${snr} dB\uff09\u3002` },
+  ja: { none: "\u597d\u307f\u306a\u3057", ref: "\u539f\u97f3\uff08\u7121\u640d\u5931\uff09", reveal: "\u30d6\u30e9\u30a4\u30f3\u30c9\u5272\u5f53\u3066\u306e\u516c\u958b\uff1a", orig_flac: "\u539f\u97f3\u7121\u640d\u5931 FLAC", specs: "\u5ba2\u89b3\u30b9\u30da\u30c3\u30af\uff1a", specs_body: (a, b, snr) => `\u7121\u640d\u5931 ${a} kbps vs FlatFLAC ${b} kbps\uff08\u5168\u5e2f\u57df SNR ${snr} dB\uff09\u3002` },
+};
+
 let lang = "en";
 let clips = [];
 let selectedClip = null;
@@ -196,6 +307,7 @@ function applyLang(l) {
   document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
     if (I18N[l][el.dataset.i18nPh]) el.placeholder = I18N[l][el.dataset.i18nPh];
   });
+  renderDevicePicker();
   renderClips();
   renderCommunity();
   if (session && !session.done) updateStageHeader();
@@ -349,24 +461,31 @@ function resetSelection() {
 async function beginSession() {
   const status = document.getElementById("load-status");
   const startBtn = document.getElementById("start-btn");
+  const devCat = document.getElementById("device-cat");
   const devSel = document.getElementById("device-type");
   const devOther = document.getElementById("device-other");
-  if (!devSel.value) {
+  [devCat, devSel, devOther].forEach((el) => el.classList.remove("invalid"));
+  if (!devCat.value) {
+    status.textContent = I18N[lang].dev_required;
+    devCat.classList.add("invalid");
+    devCat.focus();
+    return;
+  }
+  const deviceType = currentDeviceKey();
+  if (!deviceType) {
     status.textContent = I18N[lang].dev_required;
     devSel.classList.add("invalid");
     devSel.focus();
     return;
   }
-  if (devSel.value === "other" && !devOther.value.trim()) {
+  if (deviceType.endsWith("other") && !devOther.value.trim()) {
     status.textContent = I18N[lang].dev_other_required;
     devOther.classList.add("invalid");
     devOther.focus();
     return;
   }
-  devSel.classList.remove("invalid");
-  devOther.classList.remove("invalid");
-  const deviceType = devSel.value;
-  const deviceOther = deviceType === "other" ? devOther.value.trim().slice(0, 60) : "";
+  const deviceCategory = devCat.value;
+  const deviceOther = deviceType.endsWith("other") ? devOther.value.trim().slice(0, 60) : "";
   startBtn.disabled = true;
   status.textContent = I18N[lang].loading;
 
@@ -408,6 +527,7 @@ async function beginSession() {
       preference_slot: null,
       preference_codec: null,
       gear: document.getElementById("gear-input").value.trim().slice(0, 80),
+      device_category: deviceCategory,
       device_type: deviceType,
       device_other: deviceOther,
       listener: document.getElementById("listener-input").value.trim().slice(0, 40) || "anonymous",
@@ -429,7 +549,7 @@ async function beginSession() {
     status.textContent = "";
     document.getElementById("abx-stage").scrollIntoView({ behavior: "smooth" });
   } catch (err) {
-    status.textContent = "Error loading audio: " + err.message;
+    status.textContent = (lang === "zh" ? "\u97f3\u9891\u52a0\u8f7d\u5931\u8d25\uff1a" : lang === "ja" ? "\u97f3\u58f0\u8aad\u307f\u8fbc\u307f\u30a8\u30e9\u30fc\uff1a" : "Error loading audio: ") + err.message;
   } finally {
     startBtn.disabled = false;
   }
@@ -470,12 +590,8 @@ function finishSession(prefSlot) {
   session.accuracy = +(correct / session.n).toFixed(4);
   session.p_value = +pVal.toFixed(5);
 
-  const prefLabel =
-    session.preference_codec === "none"
-      ? "No Preference"
-      : session.preference_codec === "ref"
-      ? "Original Lossless"
-      : "FlatFLAC";
+  const RL = RESULT_I18N[lang];
+  const prefLabel = session.preference_codec === "none" ? RL.none : session.preference_codec === "ref" ? RL.ref : "FlatFLAC";
 
   document.getElementById("abx-stage").classList.add("hidden");
   document.getElementById("result-stage").classList.remove("hidden");
@@ -486,10 +602,10 @@ function finishSession(prefSlot) {
     <div class="stat-box"><div class="stat-val">-${session.saving_pct}%</div><div class="stat-lbl">${I18N[lang].stat_save} (${session.ref_kbps} → ${session.encoded_kbps} kbps)</div></div>
   `;
   document.getElementById("result-reveal").innerHTML = `
-    <strong>Blind Mapping Revealed:</strong>
-    A = <code>${mapping.A === "ref" ? "Original Lossless FLAC" : "FlatFLAC (" + session.cli_mode + ")"}</code> ·
-    B = <code>${mapping.B === "ref" ? "Original Lossless FLAC" : "FlatFLAC (" + session.cli_mode + ")"}</code><br/>
-    <strong>Objective Clip Specs:</strong> Lossless ${session.ref_kbps} kbps vs FlatFLAC ${session.encoded_kbps} kbps (Full-band SNR ${session.snr_db} dB).
+    <strong>${RL.reveal}</strong>
+    A = <code>${mapping.A === "ref" ? RL.orig_flac : "FlatFLAC (" + session.cli_mode + ")"}</code> ·
+    B = <code>${mapping.B === "ref" ? RL.orig_flac : "FlatFLAC (" + session.cli_mode + ")"}</code><br/>
+    <strong>${RL.specs}</strong> ${RL.specs_body(session.ref_kbps, session.encoded_kbps, session.snr_db)}
   `;
 }
 
@@ -509,6 +625,7 @@ function exportPayload() {
     preference: session.preference_codec,
     gear: session.gear,
     device_type: session.device_type,
+    device_category: session.device_category,
     device_other: session.device_other,
     listener: session.listener,
     trial_outcomes: session.trials.map((t) => (t.correct ? 1 : 0)),
@@ -561,7 +678,7 @@ function renderCommunity() {
     html += `<tr><td class="clip-col" title="${cid}">${label}</td><td class="num">${s.sessions}</td><td class="num">${s.correct}/${s.trials} (${pct}%)</td><td class="num">${p < 0.001 ? "<0.001" : p.toFixed(3)}</td><td class="num">${s.pref_ref}/${s.pref_none}/${s.pref_flatflac}</td></tr>`;
   }
   html += "</tbody></table></div>";
-  const devNames = { over_ear: t.dev_over_ear, iem: t.dev_iem, bluetooth: t.dev_bluetooth, speakers: t.dev_speakers, builtin: t.dev_builtin, other: t.dev_other, legacy: "?" };
+  const devNames = new Proxy({}, { get: (_, k) => devLabel(k) });
   if (data.devices && Object.keys(data.devices).length) {
     const parts = Object.entries(data.devices).map(([k, v]) => `${devNames[k] || k}: <strong>${v}</strong>`);
     html += `<p class="small comm-meta">${t.comm_dev} — ${parts.join(" · ")}</p>`;
@@ -585,12 +702,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     b.onclick = () => applyLang(b.dataset.lang);
   });
   document.getElementById("start-btn").onclick = beginSession;
-  document.getElementById("device-type").onchange = (e) => {
-    const other = document.getElementById("device-other");
-    other.classList.toggle("hidden", e.target.value !== "other");
+  document.getElementById("device-cat").onchange = (e) => {
     e.target.classList.remove("invalid");
     document.getElementById("load-status").textContent = "";
-    if (e.target.value === "other") other.focus();
+    fillTypeOptions("");
+    const ty = document.getElementById("device-type");
+    if (!ty.classList.contains("hidden")) ty.focus();
+    else if (!document.getElementById("device-other").classList.contains("hidden")) document.getElementById("device-other").focus();
+  };
+  document.getElementById("device-type").onchange = (e) => {
+    e.target.classList.remove("invalid");
+    document.getElementById("load-status").textContent = "";
+    fillTypeOptions(e.target.value);
+    const o = document.getElementById("device-other");
+    if (!o.classList.contains("hidden")) o.focus();
   };
   document.getElementById("btn-play").onclick = () => (playing ? stopAudio(false) : startPlayback(offsetSec));
   document.querySelectorAll(".abx-btn").forEach((b) => {

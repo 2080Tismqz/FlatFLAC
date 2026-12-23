@@ -48,32 +48,25 @@
         <div class="form-row">
           <label for="trial-count" data-i18n="trials_label">Trials per clip</label>
           <select id="trial-count">
-            <option value="8">8 (quick)</option>
-            <option value="10" selected>10 (recommended)</option>
-            <option value="12">12 (strict)</option>
-            <option value="16">16 (audiophile)</option>
+            <option value="8" data-i18n="t8">8 (quick)</option>
+            <option value="10" selected data-i18n="t10">10 (recommended)</option>
+            <option value="12" data-i18n="t12">12 (strict)</option>
+            <option value="16" data-i18n="t16">16 (audiophile)</option>
           </select>
         </div>
         <div class="form-row">
-          <label for="device-type" data-i18n="device_label">Playback device type (required)</label>
-          <select id="device-type" required>
-            <option value="" data-i18n="dev_placeholder">— Select device type —</option>
-            <option value="over_ear" data-i18n="dev_over_ear">Wired over-ear / on-ear headphones</option>
-            <option value="iem" data-i18n="dev_iem">Wired in-ear monitors (IEM / earbuds)</option>
-            <option value="bluetooth" data-i18n="dev_bluetooth">Bluetooth / wireless headphones</option>
-            <option value="speakers" data-i18n="dev_speakers">Speakers / monitors / soundbar</option>
-            <option value="builtin" data-i18n="dev_builtin">Built-in laptop / phone speakers</option>
-            <option value="other" data-i18n="dev_other">Other (please specify)</option>
-          </select>
-          <input id="device-other" type="text" maxlength="60" class="hidden" placeholder="e.g. Bone-conduction, car audio, AirPods Pro" data-i18n-ph="dev_other_ph" />
+          <label for="device-cat" data-i18n="device_label">Playback device (required)</label>
+          <select id="device-cat" required></select>
+          <select id="device-type" required class="hidden"></select>
+          <input id="device-other" type="text" maxlength="60" class="hidden" data-i18n-ph="dev_other_ph" placeholder="Describe your device" />
         </div>
         <div class="form-row">
-          <label for="gear-input" data-i18n="gear_label">Headphones / DAC (optional)</label>
-          <input id="gear-input" type="text" maxlength="80" placeholder="e.g. HD600 + Apple Dongle" />
+          <label for="gear-input" data-i18n="gear_label">Model (optional)</label>
+          <input id="gear-input" type="text" maxlength="80" data-i18n-ph="gear_ph" placeholder="e.g. HD600 + Apple dongle" />
         </div>
         <div class="form-row">
           <label for="listener-input" data-i18n="listener_label">Nickname (optional, public if submitted)</label>
-          <input id="listener-input" type="text" maxlength="40" placeholder="anonymous" />
+          <input id="listener-input" type="text" maxlength="40" data-i18n-ph="listener_ph" placeholder="anonymous" />
         </div>
         <button id="start-btn" class="btn primary full" disabled data-i18n="start_btn">Load &amp; Start Blind ABX</button>
         <p id="load-status" class="muted small"></p>

@@ -8,7 +8,7 @@ body:
       value: |
         Thank you for participating in the open FlatFLAC ABX listening test!
         If you opened this page from the ABX website, your JSON payload is already filled in — just click **Submit new issue**.
-        Schema `flatflac-abx-v2` requires `device_type` (`over_ear`, `iem`, `bluetooth`, `speakers`, `builtin`, or `other` + non-empty `device_other`); submissions without it are not counted.
+        Schema `flatflac-abx-v2` requires `device_type` (e.g. `headphone_iem`, `speaker_desktop`, `builtin_phone`, or any `*other` / `other` + a non-empty `device_other`; optional free-text model in `gear`); submissions without it are not counted.
   - type: textarea
     id: payload
     attributes:
