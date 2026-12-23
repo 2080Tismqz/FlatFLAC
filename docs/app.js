@@ -9,7 +9,19 @@ const I18N = {
     step1: "1. Choose an Open Test Clip (EBU SQAM)",
     step2: "2. Session Setup",
     trials_label: "Trials per clip",
-    gear_label: "Headphones / DAC (optional)",
+    gear_label: "Model (optional, e.g. HD600 + Apple dongle)",
+    device_label: "Playback device type (required)",
+    dev_placeholder: "— Select device type —",
+    dev_over_ear: "Wired over-ear / on-ear headphones",
+    dev_iem: "Wired in-ear monitors (IEM / earbuds)",
+    dev_bluetooth: "Bluetooth / wireless headphones",
+    dev_speakers: "Speakers / monitors / soundbar",
+    dev_builtin: "Built-in laptop / phone speakers",
+    dev_other: "Other (please specify)",
+    dev_other_ph: "Describe your device, e.g. bone-conduction, car audio",
+    dev_required: "Please select your playback device type before starting.",
+    dev_other_required: "You chose \"Other\" — please describe your device.",
+    comm_dev: "Devices",
     listener_label: "Nickname (optional, public if submitted)",
     start_btn: "Load & Start Blind ABX",
     vol_label: "Volume",
@@ -52,7 +64,19 @@ const I18N = {
     step1: "1. 选择公开测试音频（EBU SQAM）",
     step2: "2. 测试设置",
     trials_label: "试次数量",
-    gear_label: "耳机 / 播放设备（选填）",
+    gear_label: "具体型号（选填，如 HD600 + 苹果小尾巴）",
+    device_label: "播放设备类型（必填）",
+    dev_placeholder: "— 请选择设备类型 —",
+    dev_over_ear: "有线头戴式 / 耳罩式耳机",
+    dev_iem: "有线入耳式耳机（IEM / 耳塞）",
+    dev_bluetooth: "蓝牙 / 无线耳机",
+    dev_speakers: "音箱 / 监听音箱 / 回声壁",
+    dev_builtin: "笔记本 / 手机内置扬声器",
+    dev_other: "其他（请填写）",
+    dev_other_ph: "请描述你的设备，如骨传导、车载音响",
+    dev_required: "开始前请先选择播放设备类型。",
+    dev_other_required: "你选择了“其他”——请填写具体设备。",
+    comm_dev: "设备分布",
     listener_label: "昵称（选填，提交后会公开）",
     start_btn: "加载音频并开始盲测",
     vol_label: "音量",
@@ -95,7 +119,19 @@ const I18N = {
     step1: "1. 公開テスト音源を選択 (EBU SQAM)",
     step2: "2. セッション設定",
     trials_label: "試行回数",
-    gear_label: "ヘッドホン / DAC（任意）",
+    gear_label: "型番（任意、例：HD600 + Apple ドングル）",
+    device_label: "再生デバイス種別（必須）",
+    dev_placeholder: "— デバイス種別を選択 —",
+    dev_over_ear: "有線オーバーイヤー / オンイヤーヘッドホン",
+    dev_iem: "有線インイヤー（IEM / イヤホン）",
+    dev_bluetooth: "Bluetooth / ワイヤレスヘッドホン",
+    dev_speakers: "スピーカー / モニター / サウンドバー",
+    dev_builtin: "PC / スマホ内蔵スピーカー",
+    dev_other: "その他（具体的に入力）",
+    dev_other_ph: "デバイスを記述（例：骨伝導、車載オーディオ）",
+    dev_required: "開始前に再生デバイス種別を選択してください。",
+    dev_other_required: "「その他」を選択しました — デバイスを入力してください。",
+    comm_dev: "デバイス分布",
     listener_label: "ニックネーム（任意・公開）",
     start_btn: "読み込んでブラインドテスト開始",
     vol_label: "音量",
@@ -156,6 +192,9 @@ function applyLang(l) {
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const key = el.dataset.i18n;
     if (I18N[l][key]) el.textContent = I18N[l][key];
+  });
+  document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
+    if (I18N[l][el.dataset.i18nPh]) el.placeholder = I18N[l][el.dataset.i18nPh];
   });
   renderClips();
   renderCommunity();
@@ -310,6 +349,24 @@ function resetSelection() {
 async function beginSession() {
   const status = document.getElementById("load-status");
   const startBtn = document.getElementById("start-btn");
+  const devSel = document.getElementById("device-type");
+  const devOther = document.getElementById("device-other");
+  if (!devSel.value) {
+    status.textContent = I18N[lang].dev_required;
+    devSel.classList.add("invalid");
+    devSel.focus();
+    return;
+  }
+  if (devSel.value === "other" && !devOther.value.trim()) {
+    status.textContent = I18N[lang].dev_other_required;
+    devOther.classList.add("invalid");
+    devOther.focus();
+    return;
+  }
+  devSel.classList.remove("invalid");
+  devOther.classList.remove("invalid");
+  const deviceType = devSel.value;
+  const deviceOther = deviceType === "other" ? devOther.value.trim().slice(0, 60) : "";
   startBtn.disabled = true;
   status.textContent = I18N[lang].loading;
 
@@ -351,6 +408,8 @@ async function beginSession() {
       preference_slot: null,
       preference_codec: null,
       gear: document.getElementById("gear-input").value.trim().slice(0, 80),
+      device_type: deviceType,
+      device_other: deviceOther,
       listener: document.getElementById("listener-input").value.trim().slice(0, 40) || "anonymous",
       done: false,
     };
@@ -436,7 +495,7 @@ function finishSession(prefSlot) {
 
 function exportPayload() {
   return {
-    schema: "flatflac-abx-v1",
+    schema: "flatflac-abx-v2",
     session_id: session.session_id,
     timestamp_utc: session.timestamp_utc,
     clip_id: session.clip_id,
@@ -449,6 +508,8 @@ function exportPayload() {
     p_value: session.p_value,
     preference: session.preference_codec,
     gear: session.gear,
+    device_type: session.device_type,
+    device_other: session.device_other,
     listener: session.listener,
     trial_outcomes: session.trials.map((t) => (t.correct ? 1 : 0)),
   };
@@ -500,6 +561,11 @@ function renderCommunity() {
     html += `<tr><td class="clip-col" title="${cid}">${label}</td><td class="num">${s.sessions}</td><td class="num">${s.correct}/${s.trials} (${pct}%)</td><td class="num">${p < 0.001 ? "<0.001" : p.toFixed(3)}</td><td class="num">${s.pref_ref}/${s.pref_none}/${s.pref_flatflac}</td></tr>`;
   }
   html += "</tbody></table></div>";
+  const devNames = { over_ear: t.dev_over_ear, iem: t.dev_iem, bluetooth: t.dev_bluetooth, speakers: t.dev_speakers, builtin: t.dev_builtin, other: t.dev_other, legacy: "?" };
+  if (data.devices && Object.keys(data.devices).length) {
+    const parts = Object.entries(data.devices).map(([k, v]) => `${devNames[k] || k}: <strong>${v}</strong>`);
+    html += `<p class="small comm-meta">${t.comm_dev} — ${parts.join(" · ")}</p>`;
+  }
   box.innerHTML = html;
 }
 
@@ -519,6 +585,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     b.onclick = () => applyLang(b.dataset.lang);
   });
   document.getElementById("start-btn").onclick = beginSession;
+  document.getElementById("device-type").onchange = (e) => {
+    const other = document.getElementById("device-other");
+    other.classList.toggle("hidden", e.target.value !== "other");
+    e.target.classList.remove("invalid");
+    document.getElementById("load-status").textContent = "";
+    if (e.target.value === "other") other.focus();
+  };
   document.getElementById("btn-play").onclick = () => (playing ? stopAudio(false) : startPlayback(offsetSec));
   document.querySelectorAll(".abx-btn").forEach((b) => {
     b.onclick = () => {

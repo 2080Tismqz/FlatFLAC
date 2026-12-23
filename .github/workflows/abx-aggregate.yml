@@ -54,6 +54,9 @@ jobs:
               page += 1
 
           clips = {}
+          devices = {}
+          other_devices = {}
+          DEVICE_TYPES = {"over_ear", "iem", "bluetooth", "speakers", "builtin", "other"}
           seen_sessions = set()
           total = 0
           for iss in issues:
@@ -67,17 +70,37 @@ jobs:
                   d = json.loads(m.group(1))
               except Exception:
                   continue
-              if d.get("schema") != "flatflac-abx-v1":
+              if d.get("schema") not in ("flatflac-abx-v1", "flatflac-abx-v2"):
                   continue
               sid = str(d.get("session_id", ""))
               if not sid or sid in seen_sessions:
                   continue
-              n = int(d.get("trials", 0))
-              k = int(d.get("correct", -1))
+              try:
+                  n = int(d.get("trials", 0))
+                  k = int(d.get("correct", -1))
+              except Exception:
+                  continue
               cid = str(d.get("clip_id", ""))
               pref = str(d.get("preference", "none"))
               if not (cid and 4 <= n <= 50 and 0 <= k <= n and pref in ("ref", "flatflac", "none")):
                   continue
+
+              # Device type is mandatory for v2 submissions (v1 = legacy, pre-device-field sessions)
+              if d.get("schema") == "flatflac-abx-v2":
+                  dev = str(d.get("device_type", "")).strip()
+                  other = str(d.get("device_other", "")).strip()
+                  if dev not in DEVICE_TYPES or (dev == "other" and not other):
+                      existing_labels = {l.get("name") for l in iss.get("labels", [])}
+                      if "abx-invalid" not in existing_labels:
+                          try:
+                              gh_req("POST", f"https://api.github.com/repos/{repo}/issues/{iss['number']}/labels", {"labels": ["abx-invalid"]})
+                              gh_req("POST", f"https://api.github.com/repos/{repo}/issues/{iss['number']}/comments", {"body": "This ABX submission was **not counted**: `device_type` is required (one of " + ", ".join(sorted(DEVICE_TYPES)) + "; `other` also needs a non-empty `device_other`). Please redo the test from the ABX page and select your playback device."})
+                          except Exception as exc:
+                              print(f"Warning: could not flag issue #{iss['number']}: {exc}")
+                      continue
+              else:
+                  dev = "legacy"
+                  other = ""
 
               # Auto-apply abx-result label if missing
               existing_labels = {l.get("name") for l in iss.get("labels", [])}
@@ -94,11 +117,19 @@ jobs:
               c["trials"] += n
               c["correct"] += k
               c["pref_" + pref] += 1
+              devices[dev] = devices.get(dev, 0) + 1
+              c.setdefault("devices", {})
+              c["devices"][dev] = c["devices"].get(dev, 0) + 1
+              if dev == "other" and other:
+                  key = other.lower()[:60]
+                  other_devices[key] = other_devices.get(key, 0) + 1
 
           out = {
               "schema": "flatflac-abx-aggregate-v1",
               "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "total_sessions": total,
+              "devices": devices,
+              "other_devices": other_devices,
               "clips": clips,
           }
           with open("docs/community-results.json", "w", encoding="utf-8") as f:

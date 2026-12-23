@@ -173,3 +173,6 @@ hr { border: none; border-top: 1px solid var(--border); margin: 18px 0; }
 @keyframes stagepulse { 0% { box-shadow: 0 0 0 0 rgba(36,87,181,0.55); } 100% { box-shadow: 0 0 0 14px rgba(36,87,181,0); } }
 .vote-btn:focus, .pref-btn:focus { outline: none; }
 @media (hover: none) { .vote-btn:hover { background: #fff; color: var(--navy); } .pref-btn:hover { background: #fff; color: var(--orange); } }
+
+.form-row .invalid { border-color: #c0392b; box-shadow: 0 0 0 3px rgba(192,57,43,0.18); }
+#device-other { margin-top: 6px; }
