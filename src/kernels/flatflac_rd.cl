@@ -6,7 +6,7 @@
 
 #define F_LEN 2048
 #define WG_SZ 128
-#define LPC_ORD 12
+#define LPC_ORD 8
 
 inline int rounded_shift(int x, uint shift) {
     int q = x >> shift;
@@ -40,7 +40,71 @@ inline uint estimate_channel_bits(
         return (uint)(8 + bits_eff);
     }
 
-    // 2. Single-pass FP32 autocorrelation R[0..LPC_ORD] in registers (ZERO barriers inside sample loop!)
+    // 1b. Exact integer FIXED order-2 & order-3 predictor (zero FP32 singularity on piano!)
+    int part = (int)(lid >> 4);
+    int sub = (int)(lid & 15);
+    int p_start = part * 256;
+    uint fix2_abs = 0u, fix3_abs = 0u;
+    for (int idx = 0; idx < 16; idx++) {
+        int t = p_start + idx * 16 + sub;
+        int x0 = buf[t] >> wbits;
+        if (t >= 2) {
+            int x1 = buf[t - 1] >> wbits;
+            int x2 = buf[t - 2] >> wbits;
+            int r2 = x0 - 2 * x1 + x2;
+            fix2_abs += (uint)abs(r2);
+            if (t >= 3) {
+                int x3 = buf[t - 3] >> wbits;
+                int r3 = r2 - (x1 - 2 * x2 + x3);
+                fix3_abs += (uint)abs(r3);
+            }
+        }
+    }
+    uint fix_best_bits = 0xFFFFFFFFu;
+    for (int mode = 0; mode < 2; mode++) {
+        sh_u[lid] = (mode == 0) ? fix2_abs : fix3_abs;
+        barrier(CLK_LOCAL_MEM_FENCE);
+        if (sub < 8) sh_u[lid] += sh_u[lid + 8];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        if (sub < 4) sh_u[lid] += sh_u[lid + 4];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        if (sub < 2) sh_u[lid] += sh_u[lid + 2];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        if (sub == 0) sh_u[lid] += sh_u[lid + 1];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        uint psum = sh_u[part * 16];
+        int ford = (mode == 0) ? 2 : 3;
+        int pn = (part == 0) ? (256 - ford) : 256;
+        float ma = (float)psum / (float)max(pn, 1);
+        int rp_f = (ma > 1.0f) ? clamp((int)floor(log2(0.693147f * ma) + 0.5f), 0, 14) : 0;
+        uint fbits = 0u;
+        for (int idx = 0; idx < 16; idx++) {
+            int t = p_start + idx * 16 + sub;
+            if (t < ford) continue;
+            int x0 = buf[t] >> wbits;
+            int x1 = buf[t - 1] >> wbits;
+            int x2 = buf[t - 2] >> wbits;
+            int r = x0 - 2 * x1 + x2;
+            if (mode == 1) {
+                int x3 = buf[t - 3] >> wbits;
+                r -= (x1 - 2 * x2 + x3);
+            }
+            uint zz = (r >= 0) ? ((uint)r << 1) : (((uint)(-r) << 1) - 1u);
+            uint q = min(zz >> rp_f, 32u);
+            fbits += q + 1u + (uint)rp_f;
+        }
+        sh_u[lid] = fbits;
+        barrier(CLK_LOCAL_MEM_FENCE);
+        for (uint off = WG_SZ >> 1; off > 0; off >>= 1) {
+            if (lid < off) sh_u[lid] += sh_u[lid + off];
+            barrier(CLK_LOCAL_MEM_FENCE);
+        }
+        uint tot_f = (uint)(8 + ford * bits_eff + 6 + 32) + sh_u[0];
+        fix_best_bits = min(fix_best_bits, tot_f);
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+
+    // 2. Single-pass FP32 autocorrelation R[0..LPC_ORD] in registers
     float inv_s = (bits_eff > 16) ? (1.0f / 65536.0f) : (1.0f / 256.0f);
     float r_loc[LPC_ORD + 1];
     for (int lag = 0; lag <= LPC_ORD; lag++) r_loc[lag] = 0.0f;
@@ -53,12 +117,15 @@ inline uint estimate_channel_bits(
         r_loc[0] += x0 * x0;
         #pragma unroll
         for (int lag = 1; lag <= LPC_ORD; lag++) {
-            float xl = (float)(buf[t - lag] >> wbits) * inv_s * w;
+            int tl = t - lag;
+            float wl = 1.0f;
+            if (tl < 256) wl = (float)tl * (1.0f / 256.0f);
+            else if (tl >= F_LEN - 256) wl = (float)(F_LEN - 1 - tl) * (1.0f / 256.0f);
+            float xl = (float)(buf[tl] >> wbits) * inv_s * wl;
             r_loc[lag] += x0 * xl;
         }
     }
 
-    // Reduce 13 lags sequentially via shared memory (fast, only 13 small reductions)
     for (int lag = 0; lag <= LPC_ORD; lag++) {
         sh_f[lid] = r_loc[lag];
         barrier(CLK_LOCAL_MEM_FENCE);
@@ -70,7 +137,7 @@ inline uint estimate_channel_bits(
         barrier(CLK_LOCAL_MEM_FENCE);
     }
 
-    // 3. Levinson-Durbin on thread 0 (order 12, matches libFLAC -8!)
+    // 3. Stabilized Levinson-Durbin on thread 0 (order 8, FP32)
     if (lid == 0) {
         float r0 = sh_R[0];
         float a[LPC_ORD];
@@ -78,23 +145,29 @@ inline uint estimate_channel_bits(
         for (int i = 0; i < LPC_ORD; i++) { a[i] = 0.0f; ap[i] = 0.0f; }
         int best_ord = 0;
         if (r0 > 1e-12f) {
-            float err = r0 * 1.00001f;
+            float err = r0 * 1.0005f;
             for (int m = 0; m < LPC_ORD; m++) {
                 float acc = sh_R[m + 1];
                 for (int j = 0; j < m; j++) acc -= ap[j] * sh_R[m - j];
-                float k = clamp(acc / fmax(err, 1e-12f), -0.995f, 0.995f);
-                a[m] = k;
-                for (int j = 0; j < m; j++) a[j] = ap[j] - k * ap[m - 1 - j];
-                for (int j = 0; j <= m; j++) ap[j] = a[j];
+                float k = clamp(acc / fmax(err, 1e-12f), -0.99f, 0.99f);
+                float next_a[LPC_ORD];
+                next_a[m] = k;
+                float mc = fabs(k);
+                for (int j = 0; j < m; j++) {
+                    next_a[j] = ap[j] - k * ap[m - 1 - j];
+                    mc = fmax(mc, fabs(next_a[j]));
+                }
+                if (mc > 6.0f) break;
+                for (int j = 0; j <= m; j++) { a[j] = next_a[j]; ap[j] = next_a[j]; }
                 err *= (1.0f - k * k);
                 best_ord = m + 1;
-                if (err <= r0 * 1e-7f) break;
+                if (err <= r0 * 1e-6f) break;
             }
         }
-        int qshift = 10;
+        int qshift = 11;
         float max_c = 0.0f;
         for (int i = 0; i < best_ord; i++) max_c = fmax(max_c, fabs(a[i]));
-        while (qshift > 4 && max_c * (float)(1 << qshift) > 2040.0f) qshift--;
+        while (qshift > 5 && max_c * (float)(1 << qshift) > 2040.0f) qshift--;
         sh_qc[0] = best_ord;
         sh_qc[1] = qshift;
         float sc = (float)(1 << qshift);
@@ -109,11 +182,6 @@ inline uint estimate_channel_bits(
     int c[LPC_ORD];
     #pragma unroll
     for (int i = 0; i < LPC_ORD; i++) c[i] = sh_qc[2 + i];
-
-    // 4. Exact LPC residuals + 8-partition Rice bit counting (16 threads per 256-sample partition!)
-    int part = (int)(lid >> 4);    // 0..7
-    int sub = (int)(lid & 15);     // 0..15
-    int p_start = part * 256;
 
     uint loc_abs = 0u;
     int res_buf[16];
@@ -171,7 +239,7 @@ inline uint estimate_channel_bits(
 
     uint lpc_bits = (uint)(8 + ord * bits_eff + 9 + ord * 12 + 6 + 32) + sh_u[0];
     uint verb_bits = (uint)(8 + F_LEN * bits_eff);
-    return min(lpc_bits, verb_bits);
+    return min(min(lpc_bits, fix_best_bits), verb_bits);
 }
 
 __kernel void estimate_rd_table(

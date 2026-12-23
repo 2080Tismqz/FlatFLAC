@@ -424,6 +424,124 @@ def _build_initial_opts(table: FrameRDTable, bias: float, b: int) -> np.ndarray:
     return opts
 
 
+def _gpu_calibrate_and_refine(
+    table: FrameRDTable,
+    opts: np.ndarray,
+    unique: np.ndarray,
+    est_rates: np.ndarray,
+    gpu_mse: np.ndarray,
+    *,
+    goal_db: Optional[float] = None,
+    bitrate: Optional[float] = None,
+    max_bytes: Optional[int] = None,
+    margin_frac: float = 0.12,
+    max_per_frame: int = 3,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
+    """Single-pass real libFLAC -8 calibration + Top-K Lagrangian-margin sparse refinement.
+
+    Returns (sel_kf, metered_mask, cal_rates_i64, sresf) with 100% of sel_kf already in table.pkt_cache.
+    """
+    M, N = opts.shape
+    j_idx = np.arange(N)
+
+    def _solve(cur_mask, cur_rates, hdr_bytes):
+        if goal_db is not None:
+            return solve_snr_lagrangian(
+                opts, cur_mask, cur_rates, gpu_mse,
+                table.sig_f32d, table.total_sig_norm, hdr_bytes,
+                goal_db=goal_db, max_bytes=max_bytes,
+            )
+        c, res = choose_lagrangian(cur_rates, gpu_mse, table.sig_f32d, table.n, table.fs, hdr_bytes, bitrate, mask=cur_mask)
+        res["choice"] = c
+        res["hit_goal"] = not res["infeasible"]
+        res["capped"] = False
+        res["exact"] = bool(np.all(opts[c, j_idx] == 0))
+        return opts[c, j_idx], res
+
+    # 1. Initial solve on GPU table
+    sel_k0, sres0 = _solve(unique, est_rates, 42)
+    c0 = sres0["choice"]
+
+    # 2. Single real libFLAC -8 pass on sel_k0 -> populates pkt_cache for all N frames
+    r_real0, _ = table.meter_single(sel_k0)
+    r_est0 = est_rates[c0, j_idx].astype(np.float64)
+
+    # Per-frame + parity-aware calibration
+    rho_j = np.clip(r_real0.astype(np.float64) / np.maximum(r_est0, 1.0), 0.65, 1.35)
+    ms_mask0 = (sel_k0 & 1) == 1
+    med_all = float(np.median(rho_j))
+    med_ms = float(np.median(rho_j[ms_mask0])) if np.any(ms_mask0) else med_all
+    med_lr = float(np.median(rho_j[~ms_mask0])) if np.any(~ms_mask0) else med_all
+    ms_vs_lr = float(np.clip(med_ms / max(med_lr, 1e-6), 0.80, 1.25))
+
+    cal_rates = np.empty_like(est_rates, dtype=np.float64)
+    for i in range(M):
+        row_is_ms = (opts[i] & 1) == 1
+        parity_adj = np.where(row_is_ms == ms_mask0, 1.0, np.where(row_is_ms, ms_vs_lr, 1.0 / ms_vs_lr))
+        cal_rates[i] = est_rates[i].astype(np.float64) * rho_j * parity_adj
+    cal_rates[c0, j_idx] = r_real0.astype(np.float64)
+    cal_rates_i64 = np.maximum(np.rint(cal_rates).astype(np.int64), 1)
+
+    # 3. Calibrated solve -> pick up to max_per_frame closest runner-ups within Lagrangian margin
+    sel_k1, sres1 = _solve(unique, cal_rates_i64, table.header_bytes)
+    lam1 = float(sres1.get("lam", 0.0))
+    c1 = sres1["choice"]
+
+    w = np.power(table.sig_f32d + 1e-7, -0.8)
+    w_cost = np.where(unique, np.sum(gpu_mse * w[None, :, :], axis=2), np.inf)
+    J = w_cost + lam1 * np.where(unique, cal_rates_i64, 10**15)
+    J_min = np.min(J, axis=0)
+    dJ = J - J_min[None, :]
+    win_r = cal_rates_i64[c1, j_idx]
+    tol = max(lam1, 1e-18) * margin_frac * (cal_rates_i64 + win_r[None, :])
+
+    cand_dJ = np.where(unique & (dJ <= tol), dJ, np.inf)
+    cand_dJ[c0, j_idx] = np.inf
+    uncached_win = c1 != c0
+    cand_dJ[c1[uncached_win], j_idx[uncached_win]] = -1.0
+
+    k_cap = min(max_per_frame, M)
+    order = np.argsort(cand_dJ, axis=0)[:k_cap]
+    pending_list, active_list, chosen_rows = [], [], []
+    for p in range(k_cap):
+        ri = order[p]
+        act = np.isfinite(cand_dJ[ri, j_idx])
+        if np.any(act):
+            pending_list.append(opts[ri, j_idx].astype(np.int32))
+            active_list.append(act)
+            chosen_rows.append(ri)
+
+    if pending_list:
+        if table.workers > 1 and len(pending_list) > 1:
+            with ThreadPoolExecutor(min(table.workers, len(pending_list))) as pool:
+                results = list(pool.map(table._meter_pass, pending_list, active_list))
+        else:
+            results = [table._meter_pass(pending_list[p], active_list[p]) for p in range(len(pending_list))]
+        for pos, (r, e, h, frames, ov) in enumerate(results):
+            table.header = h
+            table.header_bytes = len(h)
+            table.libflac_passes += 1
+            table.total_overflow += ov
+            act = active_list[pos]
+            ri = chosen_rows[pos]
+            for j in np.flatnonzero(act):
+                kj = int(pending_list[pos][j])
+                table.rate_cache[j][kj] = int(r[j])
+                table.mse_cache[j][kj] = e[j].copy()
+                table.pkt_cache[j][kj] = frames[j]
+                cal_rates_i64[int(ri[j]), j] = int(r[j])
+
+    # 4. Final solve strictly over exact CPU-metered candidates -> 100% cache hit, zero extra libFLAC pass!
+    metered_mask = np.zeros_like(unique, dtype=bool)
+    metered_mask[c0, j_idx] = True
+    for pos, act in enumerate(active_list):
+        ri = chosen_rows[pos]
+        metered_mask[ri[act], j_idx[act]] = True
+
+    sel_kf, sresf = _solve(metered_mask, cal_rates_i64, table.header_bytes)
+    return sel_kf, metered_mask, cal_rates_i64, sresf
+
+
 def encode_v11(
     x: np.ndarray,
     fs: int,
@@ -436,6 +554,7 @@ def encode_v11(
     backend_name: str = "auto",
     device: int = 0,
     batch: bool = False,
+    gpu_refine: bool = True,
     trace: Optional[list] = None,
 ) -> tuple[bytes, dict]:
     """Unified v1.1 encoder supporting deterministic CPU and Vulkan/OpenCL GPU hybrid estimation."""
@@ -507,26 +626,32 @@ def encode_v11(
                         capped_by_max_bitrate=False, frame_lengths=fl4096, block_size=4096,
                     )
 
-            choice, res = choose_lagrangian(est_rates, gpu_mse, table.sig_f32d, n, fs, 42, bitrate, mask=unique)
-            sel_k = opts[choice, np.arange(table.N)]
-            buf, _, flens = table.encode_selection_fresh(sel_k)
-
-            # If real libFLAC -8 overshoots budget slightly due to GPU estimation error, calibrate scale once
-            if len(buf) > budget:
-                scale_fix = (len(buf) / max(res["total_bytes"], 1)) * 1.006
-                scaled_rates = np.rint(est_rates * scale_fix).astype(np.int64)
-                choice2, res2 = choose_lagrangian(scaled_rates, gpu_mse, table.sig_f32d, n, fs, 42, bitrate, mask=unique)
-                sel_k2 = opts[choice2, np.arange(table.N)]
-                buf2, _, flens2 = table.encode_selection_fresh(sel_k2)
-                if len(buf2) < len(buf):
-                    buf, flens = buf2, flens2
+            if gpu_refine:
+                sel_kf, _, _, res_f = _gpu_calibrate_and_refine(
+                    table, opts, unique, est_rates, gpu_mse, bitrate=bitrate,
+                )
+                buf, _, flens = table.assemble_selection(sel_kf)
+            else:
+                choice, res = choose_lagrangian(est_rates, gpu_mse, table.sig_f32d, n, fs, 42, bitrate, mask=unique)
+                sel_k = opts[choice, np.arange(table.N)]
+                buf, _, flens = table.encode_selection_fresh(sel_k)
+                if len(buf) > budget:
+                    scale_fix = (len(buf) / max(res["total_bytes"], 1)) * 1.006
+                    scaled_rates = np.rint(est_rates * scale_fix).astype(np.int64)
+                    choice2, _ = choose_lagrangian(scaled_rates, gpu_mse, table.sig_f32d, n, fs, 42, bitrate, mask=unique)
+                    sel_k2 = opts[choice2, np.arange(table.N)]
+                    buf2, _, flens2 = table.encode_selection_fresh(sel_k2)
+                    if len(buf2) < len(buf):
+                        buf, flens = buf2, flens2
 
             if len(buf) <= budget:
                 if trace is not None:
-                    trace.append(dict(budget=budget, bytes=len(buf), backend=backend.name))
+                    trace.append(dict(budget=budget, bytes=len(buf), backend=backend.name, gpu_refine=gpu_refine))
                 return buf, dict(
-                    reason="flatflac_gpu", probes=1, libflac_passes=table.libflac_passes,
+                    reason="flatflac_gpu_refined" if gpu_refine else "flatflac_gpu",
+                    probes=1, libflac_passes=table.libflac_passes,
                     backend=backend.name, device_name=backend.device_name,
+                    gpu_refine=gpu_refine,
                     capped_by_max_bitrate=False, frame_lengths=flens, block_size=2048,
                 )
             # Tight budget edge: fall through to deterministic CPU exact metering!
@@ -627,37 +752,52 @@ def encode_v11(
         opts.sort(axis=0)
         unique = np.vstack([np.ones(table.N, bool), np.diff(opts, axis=0) != 0])
         est_rates, gpu_mse = backend.estimate_rd_matrix(table.a, table.cap, opts, b, is_mono=table.mono)
-        sel_k, sres = solve_snr_lagrangian(
-            opts, unique, est_rates, gpu_mse,
-            table.sig_f32d, table.total_sig_norm, 42,
-            goal_db=snr, max_bytes=max_bytes,
-        )
-        if trace is not None:
-            trace.append(dict(
-                probe=1, bytes=sres["total_bytes"], kbps=round(sres["total_bytes"] * factor, 3),
-                snr_db=round(sres["snr_db"], 4) if sres["snr_db"] is not None else None,
-                pass_snr=bool(sres["hit_goal"]), backend=backend.name,
-            ))
-        buf, _, flens = table.encode_selection_fresh(sel_k)
-        # If --max-bitrate was exceeded slightly by real libFLAC -8, calibrate once
-        if max_bytes is not None and len(buf) > max_bytes:
-            scale_fix = (len(buf) / max(sres["total_bytes"], 1)) * 1.006
-            sel_k2, sres2 = solve_snr_lagrangian(
-                opts, unique, np.rint(est_rates * scale_fix).astype(np.int64), gpu_mse,
+        if gpu_refine:
+            sel_kf, _, _, sres = _gpu_calibrate_and_refine(
+                table, opts, unique, est_rates, gpu_mse,
+                goal_db=snr, max_bytes=max_bytes,
+            )
+            buf, _, flens = table.assemble_selection(sel_kf)
+            if trace is not None:
+                trace.append(dict(
+                    probe=1, bytes=len(buf), kbps=round(len(buf) * factor, 3),
+                    snr_db=round(sres["snr_db"], 4) if sres["snr_db"] is not None else None,
+                    pass_snr=bool(sres["hit_goal"]), backend=backend.name, gpu_refine=True,
+                ))
+        else:
+            sel_k, sres = solve_snr_lagrangian(
+                opts, unique, est_rates, gpu_mse,
                 table.sig_f32d, table.total_sig_norm, 42,
                 goal_db=snr, max_bytes=max_bytes,
             )
-            buf, _, flens = table.encode_selection_fresh(sel_k2)
-            sres = sres2
-            if len(buf) > max_bytes:
-                raise BudgetError(
-                    f"--max-bitrate budget {max_bytes} bytes infeasible. Smallest tried {len(buf)} bytes ({len(buf)*factor:.5f} kbps)"
+            if trace is not None:
+                trace.append(dict(
+                    probe=1, bytes=sres["total_bytes"], kbps=round(sres["total_bytes"] * factor, 3),
+                    snr_db=round(sres["snr_db"], 4) if sres["snr_db"] is not None else None,
+                    pass_snr=bool(sres["hit_goal"]), backend=backend.name, gpu_refine=False,
+                ))
+            buf, _, flens = table.encode_selection_fresh(sel_k)
+            if max_bytes is not None and len(buf) > max_bytes:
+                scale_fix = (len(buf) / max(sres["total_bytes"], 1)) * 1.006
+                sel_k2, sres2 = solve_snr_lagrangian(
+                    opts, unique, np.rint(est_rates * scale_fix).astype(np.int64), gpu_mse,
+                    table.sig_f32d, table.total_sig_norm, 42,
+                    goal_db=snr, max_bytes=max_bytes,
                 )
+                buf, _, flens = table.encode_selection_fresh(sel_k2)
+                sres = sres2
 
-        # Check lossless if near-lossless
+        if max_bytes is not None and len(buf) > max_bytes:
+            raise BudgetError(
+                f"--max-bitrate budget {max_bytes} bytes infeasible. Smallest tried {len(buf)} bytes ({len(buf)*factor:.5f} kbps)"
+            )
+
         est_raw = int(est_rates[0].sum()) + 42
         bsz = 2048
-        reason = "max_bitrate_capped" if sres.get("capped") else ("lossless" if sres["exact"] else "flatflac_gpu")
+        reason = (
+            "max_bitrate_capped" if sres.get("capped")
+            else ("lossless" if sres["exact"] else ("flatflac_gpu_refined" if gpu_refine else "flatflac_gpu"))
+        )
         if sres["exact"] or len(buf) >= est_raw * 0.96:
             raw4096, fl4096, _ = _encode_lossless_with_lengths(x, fs, b, block=4096)
             if len(raw4096) <= len(buf):
@@ -666,6 +806,7 @@ def encode_v11(
         return buf, dict(
             reason=reason, probes=1, libflac_passes=table.libflac_passes,
             backend=backend.name, device_name=backend.device_name,
+            gpu_refine=gpu_refine,
             capped_by_max_bitrate=bool(sres.get("capped")),
             frame_lengths=flens, block_size=bsz,
         )

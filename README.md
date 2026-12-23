@@ -3,9 +3,9 @@
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 Deterministic, zero-weight integer RDO preprocessor for standard `libFLAC -8` (RFC 9639) with optional Vulkan Compute & OpenCL GPU acceleration.  
-Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -8` (mean **67.3%** across 22 tracks at 55 dB SNR) with **100% standard `.flac` playback**, full metadata/cover-art preservation, whole-track bitrate/SNR control, **`29–38× RT`** CPU throughput, and **`67–82× RT`** Vulkan GPU hybrid throughput.
+Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -8` (mean **67.3%** across 22 tracks at 55 dB SNR) with **100% standard `.flac` playback**, full metadata/cover-art preservation, whole-track bitrate/SNR control, **`29–38× RT`** CPU throughput, and **`44–56× RT`** Vulkan GPU hybrid throughput (**`0.00%–0.04%`** bitrate delta vs. exact CPU; **`67–82× RT`** with `--no-gpu-refine`).
 
-- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.0
+- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.1
 - **Live Open ABX Test (EBU SQAM)**: https://2080tismqz.github.io/FlatFLAC/
 - **CLI & GPU Spec (`v1.1`)**: [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **Design Notes & Ablations**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
@@ -13,9 +13,9 @@ Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -
 
 ## Quick Start & CLI Contract
 
-Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.0):
-- **Windows x64**: extract `flatflac-1.1.0-win64.zip` and run `flatflac.exe` (self-contained; no Python or Vulkan SDK required).
-- **Debian 12 (amd64)**: `sudo apt install ./flatflac_1.1.0-1_amd64.deb`
+Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.1):
+- **Windows x64**: extract `flatflac-1.1.1-win64.zip` and run `flatflac.exe` (self-contained; no Python or Vulkan SDK required).
+- **Debian 12 (amd64)**: `sudo apt install ./flatflac_1.1.1-1_amd64.deb`
 
 ```sh
 # Single file (preserves tags, ReplayGain, cover art, rebuilt SEEKTABLE)
@@ -32,7 +32,7 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 |---|---|---|---|
 | `--auto` / `--snr` | Whole-track full-band SNR floor in dB (`float64` decode-verified) | `compact` (45 dB), `balanced` (55 dB), `quality` (65 dB), or custom `> 0`; optional `--max-bitrate <kbps>` cap | Selects smallest valid file; lossless/silence reports `exact=true, snr_db=null` |
 | `--bitrate` | Whole-file average ceiling in decimal kbps (`bytes <= round(kbps * 125 * frames / sr)`) | `> 0` (mutually exclusive with `--snr`/`--auto`) | Prefers lossless if within budget; exits `3` without writing if infeasible |
-| `--backend` | R-D table estimator backend (`--device <idx>` selects GPU) | `auto` (default), `cpu`, `vulkan`, `opencl` | `auto` uses CPU for clips `< 30 s`, Vulkan → OpenCL → CPU for longer tracks / batch runs |
+| `--backend` | R-D table estimator backend (`--device <idx>`, `--no-gpu-refine`) | `auto` (default), `cpu`, `vulkan`, `opencl` | `auto` uses CPU for clips `< 30 s`, Vulkan → OpenCL → CPU for longer tracks / batch runs; `--gpu-refine` is ON by default |
 | Batch & Scripting | `-r`, `-j N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--force`, `--dry-run`, `--json` | `stdout` emits only audio (`-o -`) or JSON/NDJSON; logs go to `stderr` | Exit codes: `0` ok, `2` bad args/format/recompression guard, `3` infeasible/RDO fail, `4` I/O or signal, `5` partial batch |
 
 **I/O Contract:** Natively supports 16/24-bit mono/stereo FLAC, WAV, and AIFF at 44.1 / 48 kHz (unsupported formats such as ALAC, WavPack, 32-bit float, >2ch, or 96 kHz exit `2` with a ready-to-copy `ffmpeg` pipe command). Writes atomically via `<name>.flac.flatflac.tmp`, verifies via `flac -s -t` by default (`--verify`), cleans temp files on `SIGINT`/`SIGTERM`, copies FLAC metadata/cover art while writing `ENCODER` / `ENCODER_ORIG`, and blocks accidental recompression of prior FlatFLAC/lossyWAV files unless `--force` is passed.
@@ -44,7 +44,7 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 1. **Integer Lattice Quantization (C + Rust, 0 parameters)**: Maps each 2,048-sample frame onto a power-of-two (`2^s`) integer lattice, switching per frame between independent L/R and exact integer Mid-Side lifting (with overflow fallback to L/R). No psychoacoustic noise shaping.
 2. **R-D Table Estimation (CPU or Vulkan/OpenCL GPU)**:
    - `--backend cpu`: Cross-probe `(frame_idx, k)` packet cache + Rust-only MSE secant calibration + direct-λ in-memory SNR solver (`~9` real `libFLAC -8` passes; bit-exact cross-platform reproducibility `max_abs_diff = 0`).
-   - `--backend vulkan` / `opencl`: 1 GPU dispatch computes exact 64-bit integer MSE (`0.000e+00` drift vs. Rust, zero FP64) and FP32 LPC-12 + 8-partition FLAC Rice bit estimates across all `(frame, k)` candidates; CPU solves global RDO in `< 2 ms` and runs **only 1** real `libFLAC -8` pass.
+   - `--backend vulkan` / `opencl`: 1 GPU dispatch computes exact 64-bit integer MSE (`0.000e+00` drift vs. Rust, zero FP64) and `min(LPC-8, FIXED-2, FIXED-3, verbatim)` Rice bit estimates across all `(frame, k)` candidates; default `--gpu-refine` applies affine calibration + sparse top-3 `libFLAC -8` boundary refinement (`0.00%–0.04%` bitrate delta vs. CPU, reusing cached packets with zero extra re-encode pass; pass `--no-gpu-refine` for raw `67–82× RT` single-pass mode).
 3. **Whole-Track Lagrangian Allocation (α = 0.8)** + **Near-Lossless Low-Shift Rescue** (`k = 2`) for wide-dynamic solo piano.
 
 *(See [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) and [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md) for ablations, FSLAC comparison, ALAC boundary tests, and discontinued neural iterations.)*
@@ -81,12 +81,14 @@ On a 24-bit/48 kHz vocal track at 440 kbps, whole-track allocation gains **+8.83
 ### 3. Throughput & Private-Library Summary (`--snr 55`, CPU vs. Vulkan GPU on Quadro P2000)
 Across 4 full-length tracks (23 min total, 16/24-bit):
 
-| Track (`--snr 55`, Private Audio Excluded) | Spec | Untagged `FLAC -8` | v1.0 CPU | v1.1 CPU (`kbps`) | **v1.1 Vulkan GPU** (`kbps`, SNR) |
+| Track (`--snr 55`, Private Audio Excluded) | Spec | Untagged `FLAC -8` | v1.0 CPU | v1.1 CPU (`kbps`) | **v1.1.1 Vulkan + Refine** (`kbps`, Δ vs CPU) |
 |---|---|---:|---:|---:|---:|
-| Beethoven *Pathétique* Mvt. 1 (Piano) | 16b / 44.1k | 461.1 kbps | 4.0× RT | 29.5× RT (`266.1k`) | **81.8× RT** (`271.5k`, `55.000 dB`) |
-| RADWIMPS — 正解 (18FES ver.) | 16b / 44.1k | 821.1 kbps | 4.9× RT | 35.7× RT (`401.3k`) | **79.2× RT** (`403.3k`, `55.000 dB`) |
-| tayori — 方舟 | 24b / 48k | 1,799.2 kbps | 4.0× RT | 31.1× RT (`511.1k`) | **66.7× RT** (`513.5k`, `55.002 dB`) |
-| 古川本舗 & 25時 — 君の夜をくれ | 16b / 44.1k | 881.4 kbps | 4.7× RT | 37.8× RT (`439.0k`) | **79.4× RT** (`441.3k`, `55.000 dB`) |
+| Beethoven *Pathétique* Mvt. 1 (Piano) | 16b / 44.1k | 461.1 kbps | 4.0× RT | 29.5× RT (`266.1k`) | **56.0× RT** (`266.2k`, **`+0.04%`**) |
+| RADWIMPS — 正解 (18FES ver.) | 16b / 44.1k | 821.1 kbps | 4.9× RT | 35.7× RT (`401.3k`) | **52.2× RT** (`401.3k`, **`0.00%`**) |
+| tayori — 方舟 | 24b / 48k | 1,799.2 kbps | 4.0× RT | 31.1× RT (`511.1k`) | **43.9× RT** (`511.1k`, **`0.00%`**) |
+| 古川本舗 & 25時 — 君の夜をくれ | 16b / 44.1k | 881.4 kbps | 4.7× RT | 37.8× RT (`439.0k`) | **54.7× RT** (`439.0k`, **`0.00%`**) |
+
+*(All 4 Vulkan + Refine runs hit `55.000–55.001 dB` SNR and pass `flac -t`; OpenCL + Refine matches identical bitrates. Passing `--no-gpu-refine` runs at **`66.7–81.8× RT`** with `+0.47%–+2.00%` bitrate delta.)*
 
 Full 22-track private CLI benchmark (mean **459.3 kbps** vs. **1,403.6 kbps** untagged `libFLAC -8` = **−67.3%**, range **42.3%–78.4%**, `22/22` `flac -t` pass, `0` new clips; no private audio in repo): [benchmarks/private_benchmark.csv](benchmarks/private_benchmark.csv).
 
@@ -103,7 +105,7 @@ Records discrimination (`X = A/B`, binomial *p*-value) and preference separately
 
 - **Scope**: Built for 400–600 kbps archival/portable audio inside standard FLAC; not a replacement for Opus at 128–256 kbps where FLAC playback compatibility is unnecessary.
 - **FLAC-specific (no ALAC port)**: Relies on FLAC's native per-subframe `wasted_bits` bit-shift; standard ALAC lacks this field, so `2^s` lattice quantization increases ALAC file size ([ALAC empirical analysis](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)).
-- **Sample rates (`v1.1.0`)**: 44.1 and 48 kHz mono/stereo 16/24-bit WAV/FLAC/AIFF natively (96 kHz remains in the research branch).
+- **Sample rates (`v1.1.1`)**: 44.1 and 48 kHz mono/stereo 16/24-bit WAV/FLAC/AIFF natively (96 kHz remains in the research branch).
 
 ---
 

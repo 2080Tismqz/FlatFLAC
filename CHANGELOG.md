@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1 (2026-12-23)
+
+- **Near-zero GPU-vs-CPU bitrate gap (`+0.00%` to `+0.04%`) via Top-3 Calibrated Sparse Refinement**:
+  - Upgraded both Vulkan SPIR-V (`flatflac_rd.spv`) and OpenCL (`flatflac_rd.cl`) kernels with exact integer `FIXED-2` / `FIXED-3` predictors and diagonally stabilized FP32 `LPC-8` (`min(lpc8, fixed2, fixed3, verbatim)`), eliminating narrowband Levinson-Durbin instability on solo classical piano.
+  - Added affine per-shift calibration plus sparse `libFLAC -8` top-3 candidate refinement (`--gpu-refine`, enabled by default on GPU backends), reusing the already-encoded winning packets with zero extra re-encode pass.
+  - Reduced the Quadro P2000 `--snr 55` bitrate gap vs. exact CPU from `+2.05%` down to **`+0.04%`** on Beethoven *Pathétique* (`266.17` vs. `266.07 kbps`, `56.0× RT`) and from `+0.47%–+0.52%` down to **`0.00%`** on pop/rock/EDM (`43.9–54.7× RT`).
+  - Added `--gpu-refine` / `--no-gpu-refine` CLI switch (and `gpu_refine` JSON field) so users can trade the `0.00%–0.04%` match for raw **`67–82× RT`** unrefined GPU throughput when desired.
+
 ## 1.1.0 (2026-12-23)
 
 - **7–8× faster CPU `--snr` / `--auto` mode (`29–38× RT`)**: Replaced 13-probe budget binary search with Rust-only MSE secant window calibration, cross-probe frame packet caching, and an in-memory direct-lambda SNR solver (`~9` `libFLAC` passes total, equal or smaller files than v1.0.0).

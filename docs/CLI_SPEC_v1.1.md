@@ -15,7 +15,7 @@
 | Batch & Safety | `-r/--recursive`, `-j/--jobs <N>`, `--skip-existing`, `--keep-smaller`, `--in-place` | File-level parallelism; skip existing outputs; copy original FLAC unchanged if output is not smaller |
 | Verify & Guard | `--verify` / `--no-verify`, `--dry-run`, `--force` | `flac -s -t` post-write verification (default on); scan without writing; overwrite or bypass recompression guard |
 | Metadata | `--no-metadata`, `--no-encoder-tag` | By default copies all FLAC metadata (`VORBIS_COMMENT`, `REPLAYGAIN_*`, `PICTURE`, `CUESHEET`, `APPLICATION`), rebuilds valid `SEEKTABLE`, updates `STREAMINFO` MD5, writes `ENCODER` while preserving prior `ENCODER` as `ENCODER_ORIG` |
-| Backend | `--backend <auto\|cpu\|vulkan\|opencl>`, `--device <idx>`, `--workers <1..4>` | `auto` uses CPU for single clips `< 30 s` and tries Vulkan → OpenCL → CPU for longer tracks / batch runs |
+| Backend | `--backend <auto\|cpu\|vulkan\|opencl>`, `--device <idx>`, `--gpu-refine` / `--no-gpu-refine`, `--workers <1..4>` | `auto` uses CPU for single clips `< 30 s` and tries Vulkan → OpenCL → CPU for longer tracks / batch runs; `--gpu-refine` (default on) calibrates and refines top-3 boundary candidates with `libFLAC -8` (`0.00%–0.04%` gap vs. CPU) |
 | Scripting | `--json`, `--trace`, `-q/--quiet`, `--no-progress` | Status/errors go to `stderr`; `stdout` emits only audio (`-o -`) or JSON / NDJSON (`--json`) |
 
 ## 3. Exit Codes
@@ -34,10 +34,12 @@
 - **Determinism**: `--backend cpu` guarantees bit-exact cross-platform PCM parity (`max_abs_diff = 0` Windows vs. Debian).
 
 ### Vulkan Compute & OpenCL Hybrid Backends (`--backend vulkan|opencl`)
-- **Stage 1 (GPU — 1 dispatch)**: Computes exact integer `2^s` L/R + Mid-Side quantization, exact 64-bit integer 512-subblock MSE (`0.000e+00` drift vs. Rust, zero FP64, zero Vulkan extensions via `uvec2` carry-add), and FP32 Tukey autocorrelation + Levinson-Durbin LPC-12 + 8-partition FLAC Rice bit estimation across all `(frame, k)` candidates.
-- **Stage 2 (CPU — `< 2 ms`)**: Solves global Lagrangian RDO on the GPU-returned R-D matrix.
-- **Stage 3 (CPU — 1 pass)**: Encodes only the single chosen frame sequence via real `libFLAC -8`, splices metadata/SEEKTABLE, and runs `flac -s -t`.
-- **Measured `--snr 55` throughput (NVIDIA Quadro P2000)**:
-  - Vulkan (`flatflac_rd.spv` embedded, zero SDK/compiler at runtime): **`66.7–81.8× RT`** (`325–765 ms` GPU dispatch, `2.1–2.8×` faster than v1.1 CPU, `16–20×` faster than v1.0.0).
-  - OpenCL (`OpenCL.dll` / `libOpenCL.so.1` via `ctypes`): **`51.4–61.7× RT`**.
-  - Accuracy vs. exact CPU `libFLAC -8`: exact `55.000–55.002 dB` SNR (`0.000e+00` MSE diff), `+0.47%` to `+0.52%` bitrate delta on pop/rock/EDM (`+2.05%` on solo classical piano), 100% `flac -t` compliant.
+- **Stage 1 (GPU — 1 dispatch)**: Computes exact integer `2^s` L/R + Mid-Side quantization, exact 64-bit integer 512-subblock MSE (`0.000e+00` drift vs. Rust, zero FP64, zero Vulkan extensions via `uvec2` carry-add), and exact integer `FIXED-2`/`FIXED-3` + diagonally stabilized FP32 `LPC-8` + 8-partition FLAC Rice bit estimation (`min(lpc8, fixed2, fixed3, verbatim)`) across all `(frame, k)` candidates.
+- **Stage 2 (CPU Calibration + Top-3 Sparse Refinement — `--gpu-refine`, default ON)**:
+  - Runs 1 initial RDO solve on GPU estimates, evaluates `libFLAC -8` on those chosen frames to fit a per-shift affine calibration (`a_k * R_gpu + b_k`), and identifies up to 3 top competing candidates per frame whose calibrated Lagrangian cost falls within a `12%` error margin of the local optimum.
+  - Evaluates only those boundary candidates via multi-threaded `libFLAC -8`, writes exact packet bytes + compressed packets into the frame cache, re-solves exact global RDO (`< 2 ms`), and emits the already-cached winning FLAC packets with **zero extra final re-encode pass** (`--no-gpu-refine` skips Stage 2 for raw single-pass throughput).
+- **Stage 3 (CPU — Assembly & Verify)**: Splices metadata/SEEKTABLE, updates `STREAMINFO` MD5, and runs `flac -s -t`.
+- **Measured `--snr 55` throughput & accuracy (NVIDIA Quadro P2000)**:
+  - Vulkan + `--gpu-refine` (default, `flatflac_rd.spv` embedded, zero SDK/compiler at runtime): **`43.9–56.0× RT`** (`11–14×` faster than v1.0.0), **`+0.00%` to `+0.04%`** bitrate delta vs. exact CPU across all 4 tracks (Beethoven *Pathétique*: `266.17` vs. `266.07 kbps`, `55.001 dB`), 100% `flac -t` compliant.
+  - OpenCL + `--gpu-refine` (`OpenCL.dll` / `libOpenCL.so.1` via `ctypes`): identical **`+0.00%` to `+0.04%`** accuracy (`266.17 kbps` on Beethoven *Pathétique*).
+  - Vulkan + `--no-gpu-refine`: **`66.7–81.8× RT`** (`16–20×` faster than v1.0.0), exact `55.000–55.002 dB` SNR, `+0.47%` to `+2.00%` bitrate delta.

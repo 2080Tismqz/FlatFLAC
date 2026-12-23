@@ -29,7 +29,7 @@ from src.flac_meta import (
 )
 from src.v11_engine import BudgetError, encode_v11
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 PRESETS = {"compact": 45.0, "balanced": 55.0, "quality": 65.0}
 SUPPORTED_EXTS = {".flac", ".wav", ".wave", ".aif", ".aiff", ".aifc"}
 STDIN_RAM_LIMIT = 256 * 1024 * 1024  # 256 MB before spilling stdin to temporary file
@@ -296,6 +296,7 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
         backend_name=args.backend,
         device=args.device,
         batch=is_batch,
+        gpu_refine=args.gpu_refine,
         trace=trace,
     )
     audio_bytes = len(buf)
@@ -371,6 +372,7 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
         max_bitrate_kbps=args.max_bitrate,
         backend=eng["backend"],
         device=eng["device_name"],
+        gpu_refine=bool(eng.get("gpu_refine", False)),
         bytes=len(buf),
         audio_bytes=audio_bytes,
         orig_bytes=orig_bytes,
@@ -444,6 +446,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p.add_argument("--backend", choices=["auto", "cpu", "vulkan", "opencl"], default="auto", help="R-D estimator backend (default: auto)")
     p.add_argument("--device", type=int, default=0, help="GPU device index for vulkan/opencl backend (default: 0)")
+    p.add_argument("--gpu-refine", action=argparse.BooleanOptionalAction, default=True, help="Calibrate & sparse-refine GPU boundary frames with libFLAC -8 (default: on; <0.05%% gap vs CPU)")
     p.add_argument("--workers", type=int, choices=range(1, 5), default=3, help="CPU libFLAC metering threads per track (1..4, default: 3)")
 
     p.add_argument("--json", action="store_true", help="Emit JSON (or NDJSON in batch mode) to stdout")
