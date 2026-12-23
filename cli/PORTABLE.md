@@ -1,4 +1,6 @@
-# FlatFLAC 1.1.4 portable CPU edition
+# FlatFLAC 1.2.0 portable CPU edition
+
+**1.2.0** When a bitrate cap prevents the first whole-track SNR allocation from meeting its target, FlatFLAC now searches the measured FLAC packets again. This applies to the CPU backend. Run with --snr or --auto plus --max-bitrate. The JSON reason snr_recovered means that another allocation met the target without increasing the capped audio size. If no guarded solution is found, the bitrate ceiling still takes priority. Explicit bitrate mode, uncapped SNR and --no-gpu-refine keep their previous allocation paths.
 
 The same Python files run on Windows, Linux and macOS with Python 3.10+.
 FlatFLAC RDO uses Python and NumPy. There are no bundled executables, GPU kernels or custom compiled extensions.
@@ -17,6 +19,6 @@ python flatflac.py input.aiff --bitrate 880 -o rate.flac
 
 Input can be 16/24-bit mono or stereo at 44.1, 48 or 96 kHz. The 96 kHz restriction has been removed. No resampling is needed. The encoder is lossy. Keep the original. The balanced preset targets 55 dB across the whole track. A bitrate cap takes priority.
 
-To rebuild this ZIP from the source repository run `python cli/build_python.py FlatFLAC-1.1.4-python.zip`.
+To rebuild this ZIP from the source repository run `python cli/build_python.py FlatFLAC-1.2.0-python.zip`.
 
 The GUI saves to Music by default, retaining the stem and numbering conflicts. Pass `--auto-rename` to opt in from the CLI.

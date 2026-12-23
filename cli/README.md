@@ -1,5 +1,7 @@
 # FlatFLAC
 
+**1.2.0** When a bitrate cap prevents the first whole-track SNR allocation from meeting its target, FlatFLAC now searches the measured FLAC packets again. This applies to CPU, Vulkan and OpenCL with refinement. Run with --snr or --auto plus --max-bitrate. The JSON reason snr_recovered means that another allocation met the target without increasing the capped audio size. If no guarded solution is found, the bitrate ceiling still takes priority. Explicit bitrate mode, uncapped SNR and --no-gpu-refine keep their previous allocation paths.
+
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 
@@ -7,13 +9,13 @@
 
 Drop a file or folder into the window and choose an average bitrate or a whole-track SNR target. The 45, 55 and 65 dB presets use both channels over the full track. A bitrate cap takes priority. **Processing is lossy. Keep your originals.**
 
-[FlatFLAC-1.1.4-python.zip](https://github.com/2080Tismqz/FlatFLAC/releases/download/v1.1.4/FlatFLAC-1.1.4-python.zip) · [Portable Python CPU package and dependencies](https://github.com/2080Tismqz/FlatFLAC/blob/v1.1.4/cli/PORTABLE.md)
+[FlatFLAC-1.2.0-python.zip](https://github.com/2080Tismqz/FlatFLAC/releases/download/v1.2.0/FlatFLAC-1.2.0-python.zip) · [Portable Python CPU package and dependencies](https://github.com/2080Tismqz/FlatFLAC/blob/v1.2.0/cli/PORTABLE.md)
 
 
 Deterministic, zero-weight integer RDO preprocessor for standard `libFLAC -8` (RFC 9639) with optional Vulkan Compute & OpenCL GPU acceleration.  
 Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -8` (`block 4096`; FlatFLAC uses `block 2048`; **67.3%** reduction in mean bitrate across 22 tracks at 55 dB SNR) with **100% standard `.flac` playback**, full metadata/cover-art preservation, whole-track bitrate/SNR control, **`29–38× RT`** CPU throughput, and **`44–56× RT`** Vulkan GPU hybrid throughput (**`0.00%–0.04%`** bitrate delta vs. exact CPU; **`67–82× RT`** with `--no-gpu-refine`).
 
-- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.4
+- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.2.0
 - **Live Open ABX Test (EBU SQAM)**: https://2080tismqz.github.io/FlatFLAC/
 - **CLI & GPU Spec (`v1.1`)**: [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **Design Notes & Ablations**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
@@ -21,9 +23,9 @@ Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -
 
 ## Quick Start & CLI Contract
 
-Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.4):
-- **Windows x64** · `FlatFLAC-1.1.4-win64.zip` — Extract the entire ZIP and open `FlatFLAC-GUI.exe`. Use `flatflac.exe` for the CLI.
-- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.1.4-1_amd64.deb` — Open FlatFLAC from the applications menu or run `flatflac-gui`.
+Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.2.0):
+- **Windows x64** · `FlatFLAC-1.2.0-win64.zip` — Extract the entire ZIP and open `FlatFLAC-GUI.exe`. Use `flatflac.exe` for the CLI.
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-1_amd64.deb` — Open FlatFLAC from the applications menu or run `flatflac-gui`.
 
 ```sh
 # Single file (preserves tags, ReplayGain, cover art, rebuilt SEEKTABLE)
@@ -38,7 +40,7 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 
 | Flag | Meaning & Unit | Range / Presets | Fallback & Exit Behavior |
 |---|---|---|---|
-| `--auto` / `--snr` | Whole-track full-band SNR floor in dB (`float64` decode-verified) | `compact` (45 dB), `balanced` (55 dB), `quality` (65 dB), or custom `> 0`; optional `--max-bitrate <kbps>` cap | Selects smallest valid file; lossless/silence reports `exact=true, snr_db=null` |
+| `--auto` / `--snr` | Whole-track full-band SNR floor in dB (`float64` decode-verified) | `compact` (45 dB), `balanced` (55 dB), `quality` (65 dB), or custom `> 0`; optional `--max-bitrate <kbps>` cap | Targets the requested SNR subject to any bitrate cap; lossless/silence reports `exact=true, snr_db=null` |
 | `--bitrate` | Whole-file average ceiling in decimal kbps (`bytes <= round(kbps * 125 * frames / sr)`) | `> 0` (mutually exclusive with `--snr`/`--auto`) | Prefers lossless if within budget; exits `3` without writing if infeasible |
 | `--backend` | R-D table estimator backend (`--device <idx>`, `--no-gpu-refine`) | `auto` (default), `cpu`, `vulkan`, `opencl` | `auto` uses CPU for clips `< 30 s`, Vulkan → OpenCL → CPU for longer tracks / batch runs; `--gpu-refine` is ON by default; if `--no-gpu-refine` fails post-decode SNR check, warns on `stderr` and auto-falls back to `--gpu-refine` → `--backend cpu` |
 | Batch & Scripting | `-r`, `-j N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--force`, `--dry-run`, `--json` | `stdout` emits only audio (`-o -`) or JSON/NDJSON; logs go to `stderr` | Exit codes: `0` ok, `2` bad args/format/recompression guard, `3` infeasible/RDO fail, `4` I/O or signal, `5` partial batch |
@@ -98,9 +100,9 @@ Across 4 full-length tracks (23 min total, 16/24-bit):
 
 *(Comparison baseline is `FlatFLAC (block 2048)` vs. `untagged libFLAC -8 (block 4096)`. All 4 `v1.1.1` Vulkan + Refine runs hit `55.000–55.001 dB` SNR and pass `flac -t`; OpenCL + Refine matches identical bitrates. Passing `--no-gpu-refine` runs at **`66.7–81.8× RT`** with `+0.47%–+2.05%` bitrate delta, automatically falling back to `--gpu-refine` → `--backend cpu` if post-decode `float64` SNR check fails.)*
 
-Full 22-track private CLI benchmark (mean **459.3 kbps** vs. **1,403.6 kbps** untagged `libFLAC -8 (block 4096)` = **−67.3%**, range **42.3%–78.4%**, `22/22` `flac -t` pass, `0` new clips; note that `auto55_rt` in the CSV records the `v1.0.0` baseline speed, whereas the 4-track table above reflects `v1.1.1` CPU/GPU throughput; no private audio in repo): [benchmarks/private_benchmark.csv](https://github.com/2080Tismqz/FlatFLAC/blob/v1.1.4/benchmarks/private_benchmark.csv).
+Full 22-track private CLI benchmark (mean **459.3 kbps** vs. **1,403.6 kbps** untagged `libFLAC -8 (block 4096)` = **−67.3%**, range **42.3%–78.4%**, `22/22` `flac -t` pass, `0` new clips; note that `auto55_rt` in the CSV records the `v1.0.0` baseline speed, whereas the 4-track table above reflects `v1.1.1` CPU/GPU throughput; no private audio in repo): [benchmarks/private_benchmark.csv](https://github.com/2080Tismqz/FlatFLAC/blob/v1.2.0/benchmarks/private_benchmark.csv).
 
-At 55 dB the 22-track mean of individual size reductions is **64.70%** against untagged FLAC -8 at the same 2048 block size and **64.65%** against 4096. The 67.3% figure uses the ratio of mean bitrates. [CSV](https://github.com/2080Tismqz/FlatFLAC/blob/v1.1.4/benchmarks/block_size.csv)
+At 55 dB the 22-track mean of individual size reductions is **64.70%** against untagged FLAC -8 at the same 2048 block size and **64.65%** against 4096. The 67.3% figure uses the ratio of mean bitrates. [CSV](https://github.com/2080Tismqz/FlatFLAC/blob/v1.2.0/benchmarks/block_size.csv)
 
 ---
 
@@ -115,7 +117,7 @@ Records discrimination (`X = A/B`, binomial *p*-value) and preference separately
 
 - **Scope**: Built for 400–600 kbps archival/portable audio inside standard FLAC; not a replacement for Opus at 128–256 kbps where FLAC playback compatibility is unnecessary.
 - **FLAC-specific (no ALAC port)**: Relies on FLAC's native per-subframe `wasted_bits` bit-shift; standard ALAC lacks this field, so `2^s` lattice quantization increases ALAC file size ([ALAC empirical analysis](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)).
-- **Sample rates (`1.1.4`)**: 44.1, 48 and 96 kHz mono/stereo 16/24-bit WAV/FLAC/AIFF natively.
+- **Sample rates (`1.2.0`)**: 44.1, 48 and 96 kHz mono/stereo 16/24-bit WAV/FLAC/AIFF natively.
 
 ---
 

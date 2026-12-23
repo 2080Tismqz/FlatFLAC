@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+When a bitrate cap prevents the first whole-track SNR allocation from meeting its target, FlatFLAC now searches the measured FLAC packets again. This applies to CPU, Vulkan and OpenCL with refinement. Run with --snr or --auto plus --max-bitrate. The JSON reason snr_recovered means that another allocation met the target without increasing the capped audio size. If no guarded solution is found, the bitrate ceiling still takes priority. Explicit bitrate mode, uncapped SNR and --no-gpu-refine keep their previous allocation paths.
+
+The source checkout now recognizes GPU backends even when cli/PORTABLE.md is present.
+
 ## 1.1.4
 
 - The GUI defaults to Music and preserves the original stem. Existing names get numbered by default, including batch collisions. CLI users can select `--auto-rename`.

@@ -379,6 +379,78 @@ def solve_snr_lagrangian(
     }
 
 
+def _recover_capped_snr(opts, mask, rates, errors, signal, total, header, goal, limit, prior):
+    """Search measured CPU packets for a joint fit, retaining the baseline on failure.
+
+    Each inner search prices bytes. The outer search prices unweighted error
+    relative to weighted distortion and a soft local-SNR penalty. Discrete
+    jumps can miss feasible points, so only a directly checked fit is accepted.
+    """
+    if not prior.get("capped") or prior["hit_goal"] or limit is None:
+        return None
+    budget = min(limit, prior["total_bytes"]) - header
+    target = total * 10.0 ** (-(goal + 1e-4) / 10.0)
+    active = signal > 1e-6
+    if target <= 0 or budget <= 0 or not active.any():
+        return None
+    j = np.arange(opts.shape[1])
+    old = prior["choice"]
+    energy = errors.sum(axis=2)
+    weighted = (errors * (signal + 1e-7) ** -0.8).sum(axis=2)
+    ref = weighted[old, j].sum()
+    if ref <= 0:
+        return None
+    local = 10 * np.log10((signal + 1e-21) / (errors + 1e-21))
+    def quality(c):
+        values = local[c, j][active]
+        return np.r_[np.percentile(values, [1, 10]), np.minimum(values, 140).mean()]
+
+    before = quality(old)
+    penalty = (2 * np.maximum(before[0] + 1 - local, 0)
+               + np.maximum(before[1] + 1 - local, 0)
+               + 0.025 * (140 - np.minimum(local, 140)))
+    protected = weighted / ref + 0.5 * (penalty * active).sum(axis=2) / active.sum()
+    relative_error = energy / target
+    if not np.isfinite(relative_error[mask]).all():
+        return None
+
+    def price(cost):
+        low, high = 0.0, float(np.max(cost[mask])) + 1.0
+        cost = np.where(mask, cost, np.inf)
+        best = None
+        for _ in range(46):
+            mid = (low + high) / 2
+            c = np.argmin(cost + rates * mid, axis=0)
+            if rates[c, j].sum() <= budget:
+                best, high = c, mid
+            else:
+                low = mid
+        return best
+
+    lo, hi = 0.0, 1.0
+    candidate = None
+    for step in range(11):
+        mix = 1.0 if step == 0 else (lo + hi) / 2
+        c = price((1 - mix) * protected + mix * relative_error)
+        if c is None or energy[c, j].sum() > target:
+            if step == 0:
+                return None
+            lo = mix
+            continue
+        hi = mix
+        # Bound the trade-off against the original capped allocation.
+        if weighted[c, j].sum() <= 1.10 * ref and np.all(quality(c) >= before - 1.0):
+            candidate = c
+    if candidate is None:
+        return None
+    c = candidate
+    err = float(energy[c, j].sum())
+    return opts[c, j], dict(choice=c, total_bytes=int(rates[c, j].sum()) + header,
+                            snr_db=10 * math.log10(total / err) if err else None,
+                            exact=err == 0, hit_goal=True, capped=False, recovered=True)
+
+
+
 def _estimate_bias_for_snr(table: FrameRDTable, goal_db: float, beta: float = 0.8) -> float:
     b = table.b
     base = -np.log2(np.mean((table.sig.astype("d") + 1e-7) ** (-beta), axis=1))
@@ -547,6 +619,20 @@ def _gpu_calibrate_and_refine(
         metered_mask[ri[act], j_idx[act]] = True
 
     sel_kf, sresf = _solve(metered_mask, cal_rates_i64, table.header_bytes)
+    if goal_db is not None and sresf.get("capped"):
+        # The sparse GPU table contains estimates for unmeasured rows.
+        # Rebuild the search grid exclusively from real packets and PCM errors.
+        grid, valid, sizes, mse = table.build_full_cached_grid()
+        match = valid & (grid == sel_kf[None, :])
+        if np.all(match.any(axis=0)):
+            prior = dict(sresf, choice=match.argmax(axis=0))
+            fit = _recover_capped_snr(
+                grid, valid, sizes, mse, table.sig_f32d, table.total_sig_norm,
+                table.header_bytes, goal_db, max_bytes, prior,
+            )
+            if fit is not None:
+                sel_kf, sresf = fit
+                sresf["choice"] = (metered_mask & (opts == sel_kf[None, :])).argmax(axis=0)
     return sel_kf, metered_mask, cal_rates_i64, sresf
 
 
@@ -803,6 +889,7 @@ def encode_v11(
         est_raw = int(est_rates[0].sum()) + 42
         bsz = 2048
         reason = (
+            "snr_recovered" if sres.get("recovered") else
             "max_bitrate_capped" if sres.get("capped")
             else ("lossless" if sres["exact"] else ("flatflac_gpu_refined" if gpu_refine else "flatflac_gpu"))
         )
@@ -869,8 +956,22 @@ def encode_v11(
         table.meter_matrix(np.stack(extra_rows, axis=0))
         probes_count += 1
 
+    recovered = _recover_capped_snr(
+        full_opts, full_mask, full_rates, full_errors, table.sig_f32d,
+        table.total_sig_norm, table.header_bytes, snr, max_bytes, sres,
+    )
+    if recovered is not None:
+        sel_k, sres = recovered
+        if trace is not None:
+            trace.append(dict(probe=probes_count, bytes=sres["total_bytes"],
+                              kbps=round(sres["total_bytes"] * factor, 3),
+                              snr_db=sres["snr_db"], pass_snr=True,
+                              libflac_passes=table.libflac_passes, recovered=True))
+
     orig2048_bytes = table.header_bytes + sum(table.rate_cache[j][0] for j in range(table.N))
     reason = "max_bitrate_capped" if sres.get("capped") else "flatflac"
+    if recovered is not None:
+        reason = "snr_recovered"
     if sres["exact"] or sres["total_bytes"] >= orig2048_bytes * 0.96:
         raw4096, fl4096, _ = _encode_lossless_with_lengths(x, fs, b, block=4096)
         if sres["exact"] or sres["total_bytes"] >= len(raw4096):

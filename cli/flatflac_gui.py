@@ -45,7 +45,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CLI_SCRIPT = REPO_ROOT / "flatflac.py"
 if not CLI_SCRIPT.is_file():
     CLI_SCRIPT = REPO_ROOT / "cli" / "flatflac.py"
-VERSION = "1.1.4"
+VERSION = "1.2.0"
 PORTABLE = (REPO_ROOT / "PORTABLE.md").is_file()
 
 def music_directory() -> Path:

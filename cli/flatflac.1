@@ -1,4 +1,4 @@
-.TH FLATFLAC 1 "2026-12-23" "FlatFLAC 1.1.4" "User Commands"
+.TH FLATFLAC 1 "2026-12-24" "FlatFLAC 1.2.0" "User Commands"
 .SH NAME
 flatflac \- deterministic CPU and Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC
 .SH SYNOPSIS
@@ -27,7 +27,7 @@ Minimum whole-track full-band SNR in dB, verified on the decoded FLAC stream.
 Calibrated SNR floor: \fBcompact\fR (45 dB), \fBbalanced\fR (55 dB), or \fBquality\fR (65 dB).
 .TP
 .BI \-\-max\-bitrate " kbps"
-Upper bitrate cap combined with \fB\-\-snr\fR or \fB\-\-auto\fR.
+If the first allocation misses the whole-track SNR target, CPU and refined GPU paths retry using measured packets. The cap takes priority if no acceptable fit is found. Upper bitrate cap combined with \fB\-\-snr\fR or \fB\-\-auto\fR.
 .TP
 .BI \-\-backend " auto|cpu|vulkan|opencl"
 R-D estimation backend (default \fBauto\fR; use \fBcpu\fR for bit-exact cross-platform reproducibility).
