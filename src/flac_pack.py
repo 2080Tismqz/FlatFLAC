@@ -5,6 +5,7 @@ from functools import lru_cache
 import numpy as np
 from src.flac_meter import library,WRITE
 ROOT=Path(__file__).resolve().parents[1]
+SUPPORTED_RATES = (44100, 48000, 96000)
 # level, max LPC order, exhaustive search, apodization
 PROFILES=[(5,8,0,None),(8,12,0,None),(8,12,1,None),
           (8,12,1,b'hann'),(8,12,1,b'tukey(0.05)'),(8,12,1,b'partial_tukey(2)')]
@@ -22,7 +23,7 @@ def setup():
 def packets(pcm,fs,b,profile,block=2048):
     if block not in (512,1024,2048,4096,4608):
         raise ValueError('Invalid block size')
-    if not (pcm.dtype==np.int32 and pcm.flags.c_contiguous and pcm.ndim==2 and pcm.shape[1] in (1,2) and 0<len(pcm)<2**30 and fs in (44100,48000,96000) and b in (16,24)):
+    if not (pcm.dtype==np.int32 and pcm.flags.c_contiguous and pcm.ndim==2 and pcm.shape[1] in (1,2) and 0<len(pcm)<2**30 and fs in SUPPORTED_RATES and b in (16,24)):
         raise ValueError('Expected interleaved mono or stereo PCM')
     ch=pcm.shape[1]
     lib=setup()

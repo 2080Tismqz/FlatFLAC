@@ -7,7 +7,7 @@ from typing import Optional
 import numpy as np
 
 from src.flat_lattice import build_options, choose_lagrangian
-from src.flac_pack import assemble, packets, setup as init_flac, stream
+from src.flac_pack import SUPPORTED_RATES, assemble, packets, setup as init_flac, stream
 from src.lattice_policy import propose
 from src.native_bridge import render, rust_render, setup
 
@@ -566,8 +566,8 @@ def encode_v11(
     trace: Optional[list] = None,
 ) -> tuple[bytes, dict]:
     """Unified v1.1 encoder supporting deterministic CPU and Vulkan/OpenCL GPU hybrid estimation."""
-    if fs not in (44100, 48000):
-        raise ValueError("Expected 44100 or 48000 Hz PCM")
+    if fs not in SUPPORTED_RATES:
+        raise ValueError("Expected 44100, 48000 or 96000 Hz PCM")
     if b not in (16, 24) or x.ndim != 2 or x.shape[1] not in (1, 2):
         raise ValueError("Expected mono or stereo 16/24-bit PCM")
     if not 1 <= workers <= 4:

@@ -6,7 +6,7 @@ Windows x64 and Debian 12 amd64 desktop builds with the 1.1.2 encoder. Choose a 
 
 - Windows users should extract the complete ZIP and launch FlatFLAC-GUI.exe.
 - On Debian run `sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb` and start `flatflac-gui`.
-- Supported input rates are 44.1 and 48 kHz. This release rejects 96 kHz input.
+- Native 44.1, 48 and 96 kHz input without resampling.
 - Both packages include the CLI. Windows ships the PyQt6 runtime. Debian uses system Qt.
 
 ## 1.1.2 (2026-12-23)

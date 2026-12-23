@@ -9,7 +9,7 @@
 Deterministic, zero-weight integer RDO preprocessor for standard `libFLAC -8` (RFC 9639) with optional Vulkan Compute & OpenCL GPU acceleration.  
 Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -8` (`block 4096`; FlatFLAC uses `block 2048`; mean **67.3%** across 22 tracks at 55 dB SNR) with **100% standard `.flac` playback**, full metadata/cover-art preservation, whole-track bitrate/SNR control, **`29–38× RT`** CPU throughput, and **`44–56× RT`** Vulkan GPU hybrid throughput (**`0.00%–0.04%`** bitrate delta vs. exact CPU; **`67–82× RT`** with `--no-gpu-refine`).
 
-- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.2
+- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI
 - **Live Open ABX Test (EBU SQAM)**: https://2080tismqz.github.io/FlatFLAC/
 - **CLI & GPU Spec (`v1.1`)**: [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **Design Notes & Ablations**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
@@ -17,9 +17,9 @@ Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -
 
 ## Quick Start & CLI Contract
 
-Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.2):
-- **Windows x64**: extract `flatflac-1.1.2-win64.zip` and run `flatflac.exe` (self-contained; no Python or Vulkan SDK required).
-- **Debian 12 (amd64)**: `sudo apt install ./flatflac_1.1.2-1_amd64.deb` (`libvulkan1` is optional under `Suggests:`)
+Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI):
+- **Windows x64**: extract `FlatFLAC-1.1.2GUI-win64.zip` and run `flatflac.exe` (self-contained; no Python or Vulkan SDK required).
+- **Debian 12 (amd64)**: `sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb` (`libvulkan1` is optional under `Suggests:`)
 
 ```sh
 # Single file (preserves tags, ReplayGain, cover art, rebuilt SEEKTABLE)
@@ -39,7 +39,7 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 | `--backend` | R-D table estimator backend (`--device <idx>`, `--no-gpu-refine`) | `auto` (default), `cpu`, `vulkan`, `opencl` | `auto` uses CPU for clips `< 30 s`, Vulkan → OpenCL → CPU for longer tracks / batch runs; `--gpu-refine` is ON by default; if `--no-gpu-refine` fails post-decode SNR check, warns on `stderr` and auto-falls back to `--gpu-refine` → `--backend cpu` |
 | Batch & Scripting | `-r`, `-j N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--force`, `--dry-run`, `--json` | `stdout` emits only audio (`-o -`) or JSON/NDJSON; logs go to `stderr` | Exit codes: `0` ok, `2` bad args/format/recompression guard, `3` infeasible/RDO fail, `4` I/O or signal, `5` partial batch |
 
-**I/O Contract:** Natively supports 16/24-bit mono/stereo FLAC, WAV, and AIFF at 44.1 / 48 kHz (unsupported formats such as ALAC, WavPack, 32-bit float, >2ch, or 96 kHz exit `2` with a ready-to-copy `ffmpeg` pipe command). Writes atomically via `<name>.flac.flatflac.tmp`, verifies via `flac -s -t` by default (`--verify`), cleans temp files on `SIGINT`/`SIGTERM`, copies FLAC metadata/cover art while writing `ENCODER` / `ENCODER_ORIG`, and blocks accidental recompression of prior FlatFLAC/lossyWAV files (matching `ENCODER` tag or frame-varying `wasted_bits > 0`; constant-padded 16-in-24/20-in-24 lossless masters are never flagged) unless `--force` is passed.
+**I/O Contract:** Natively supports 16/24-bit mono/stereo FLAC, WAV, and AIFF at 44.1 / 48 / 96 kHz (unsupported formats such as ALAC, WavPack, 32-bit float, >2ch, or 192 kHz exit `2` with a ready-to-copy `ffmpeg` pipe command). Writes atomically via `<name>.flac.flatflac.tmp`, verifies via `flac -s -t` by default (`--verify`), cleans temp files on `SIGINT`/`SIGTERM`, copies FLAC metadata/cover art while writing `ENCODER` / `ENCODER_ORIG`, and blocks accidental recompression of prior FlatFLAC/lossyWAV files (matching `ENCODER` tag or frame-varying `wasted_bits > 0`; constant-padded 16-in-24/20-in-24 lossless masters are never flagged) unless `--force` is passed.
 
 ---
 
@@ -109,7 +109,7 @@ Records discrimination (`X = A/B`, binomial *p*-value) and preference separately
 
 - **Scope**: Built for 400–600 kbps archival/portable audio inside standard FLAC; not a replacement for Opus at 128–256 kbps where FLAC playback compatibility is unnecessary.
 - **FLAC-specific (no ALAC port)**: Relies on FLAC's native per-subframe `wasted_bits` bit-shift; standard ALAC lacks this field, so `2^s` lattice quantization increases ALAC file size ([ALAC empirical analysis](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)).
-- **Sample rates (`v1.1.2`)**: 44.1 and 48 kHz mono/stereo 16/24-bit WAV/FLAC/AIFF natively (96 kHz remains in the research branch).
+- **Sample rates (`1.1.2GUI`)**: 44.1, 48 and 96 kHz mono/stereo 16/24-bit WAV/FLAC/AIFF natively.
 
 ---
 

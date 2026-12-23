@@ -10,7 +10,9 @@ cp cli/flatflac_gui.py "$app/cli/"
 touch "$app/cli/__init__.py"
 cp FlatFLAC-GUI.pyw "$app/"
 cp cli/flatflac.py "$app/"
-cp cli/GUI.md "$root/usr/share/doc/flatflac/"
+cp src/v11_engine.py src/flac_pack.py "$app/src/"
+gzip -9n < cli/flatflac.1 > "$root/usr/share/man/man1/flatflac.1.gz"
+cp cli/README.md cli/GUI.md "$root/usr/share/doc/flatflac/"
 sed -i 's/^Version:.*/Version: 1.1.2-1+gui1/;s/^Depends:.*/&, python3-pyqt6, qt6-qpa-plugins/;s/^Description:.*/Description: FlatFLAC desktop and command-line audio encoder/' "$root/DEBIAN/control"
 cat > "$root/usr/bin/flatflac-gui" <<'LAUNCH'
 #!/bin/sh

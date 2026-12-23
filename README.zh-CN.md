@@ -9,7 +9,7 @@
 面向标准 `libFLAC -8`（RFC 9639）的确定性、零权重整数率失真（RDO）预处理器，支持 Vulkan Compute / OpenCL GPU 混合加速。  
 在保持 **100% 标准 `.flac` 原生解码兼容**与完整元数据/封面搬运的前提下，相对无标签 `libFLAC -8`（`block 4096`，FlatFLAC 采用 `block 2048`）缩小立体声 16/24-bit 文件体积 **42%–78%**（22 首曲目 55 dB SNR 均值缩小 **67.3%**）；`--snr 55` 吞吐达 **`29–38× RT`（CPU）** 与 **`44–56× RT`（Vulkan GPU 精修模式，相对纯 CPU 码率差仅 `0.00%–0.04%`；`--no-gpu-refine` 极速模式达 `67–82× RT`）**。
 
-- **发行版下载（Win64 ZIP / Debian 12 `.deb`）**：https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.2
+- **发行版下载（Win64 ZIP / Debian 12 `.deb`）**：https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI
 - **在线公开集 ABX 盲测（EBU SQAM）**：https://2080tismqz.github.io/FlatFLAC/
 - **CLI 与 GPU 规格书（`v1.1`）**：[docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **设计笔记与消融**：[docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
@@ -17,9 +17,9 @@
 
 ## 快速上手与 CLI 契约
 
-从 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.2) 获取预编译发行版：
-- **Windows x64**：解压 `flatflac-1.1.2-win64.zip` 直接运行 `flatflac.exe`（免安装，无需 Python 或 Vulkan SDK）。
-- **Debian 12 (amd64)**：`sudo apt install ./flatflac_1.1.2-1_amd64.deb`（`libvulkan1` 位于 `Suggests:`，无显卡服务器不强制安装）
+从 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI) 获取预编译发行版：
+- **Windows x64**：解压 `FlatFLAC-1.1.2GUI-win64.zip` 直接运行 `flatflac.exe`（免安装，无需 Python 或 Vulkan SDK）。
+- **Debian 12 (amd64)**：`sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb`（`libvulkan1` 位于 `Suggests:`，无显卡服务器不强制安装）
 
 ```sh
 # 单文件处理（自动搬运标签、ReplayGain、封面并重建合法 SEEKTABLE）
@@ -39,7 +39,7 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 | `--backend` | R-D 估算后端（`--device <idx>`、`--no-gpu-refine`） | `auto`（默认）、`cpu`、`vulkan`、`opencl` | `auto` 短曲 `< 30 s` 走 CPU，长曲/批量自动依次尝试 Vulkan → OpenCL → CPU；GPU 默认开启 `--gpu-refine`；若 `--no-gpu-refine` 解码后 SNR 复核未达标，打印警告并自动回退 `--gpu-refine` → `--backend cpu` |
 | 批处理与脚本 | `-r`、`-j N`、`--skip-existing`、`--keep-smaller`、`--in-place`、`--no-metadata`、`--force`、`--dry-run`、`--json` | `stdout` 仅输出音频（`-o -`）或 JSON/NDJSON；进度/日志走 `stderr` | 退出码：`0` 成功、`2` 参数/格式/防二次压缩拦截、`3` 预算/RDO 失败、`4` I/O 或信号中断、`5` 批量部分失败 |
 
-**输入输出边界（Contract）：** 原生支持 44.1 / 48 kHz 的 16/24-bit 单声道/立体声 FLAC、WAV、AIFF（遇到 ALAC、WavPack、32-bit float、多声道或 96 kHz 直接退出 `2` 并在 `stderr` 打印可直接复制的 `ffmpeg` 管道转码命令）。永远先写 `<name>.flac.flatflac.tmp` 经 `flac -s -t` 校验后原子替换；捕获 `SIGINT`/`SIGTERM` 自动清理残留临时文件；默认完整搬运元数据/封面并写入 `ENCODER`（原值保留至 `ENCODER_ORIG`），检测到已处理标签或帧间变化的 `wasted_bits > 0`（`min_wb != max_wb`，16-in-24 / 20-in-24 常量零填充无损盘绝不误报）时默认拦截二次压缩（需 `--force` 放行）。
+**输入输出边界（Contract）：** 原生支持 44.1 / 48 / 96 kHz 的 16/24-bit 单声道/立体声 FLAC、WAV、AIFF（遇到 ALAC、WavPack、32-bit float、多声道或 192 kHz 直接退出 `2` 并在 `stderr` 打印可直接复制的 `ffmpeg` 管道转码命令）。永远先写 `<name>.flac.flatflac.tmp` 经 `flac -s -t` 校验后原子替换；捕获 `SIGINT`/`SIGTERM` 自动清理残留临时文件；默认完整搬运元数据/封面并写入 `ENCODER`（原值保留至 `ENCODER_ORIG`），检测到已处理标签或帧间变化的 `wasted_bits > 0`（`min_wb != max_wb`，16-in-24 / 20-in-24 常量零填充无损盘绝不误报）时默认拦截二次压缩（需 `--force` 放行）。
 
 ---
 
@@ -109,7 +109,7 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 
 - **适用定位**：面向 400–600 kbps、要求标准 FLAC 生态兼容的便携/归档场景；若不需 FLAC 兼容且目标是 128–256 kbps 极小流媒体，请使用 Opus。
 - **依赖 FLAC 码流特性（不适配 ALAC）**：收益依赖 FLAC 原生逐子帧 `wasted_bits` 右移机制；标准 ALAC 缺少该字段，直接做 `2^s` 格点量化反而增大 ALAC 体积（见 [ALAC 码流边界与实测](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)）。
-- **采样率范围（`v1.1.2`）**：原生支持 44.1/48 kHz 单/双声道 16/24-bit WAV/FLAC/AIFF（96 kHz 留在研究分支）。
+- **采样率范围（`1.1.2GUI`）**：原生支持 44.1/48/96 kHz 单/双声道 16/24-bit WAV/FLAC/AIFF。
 
 ---
 

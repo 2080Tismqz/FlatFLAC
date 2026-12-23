@@ -104,11 +104,16 @@ with tempfile.TemporaryDirectory() as tmp:
     w.chk_recursive.setChecked(False)
     w.cmb_backend.setCurrentIndex(w.cmb_backend.findData('auto'))
     good(execute(src,d/'default.flac'))
+    for bits, audio in [(16,signal[:,0]), (24,signal)]:
+        hi=d/f'hi{bits}.flac'
+        sf.write(hi,audio,96000,subtype=f'PCM_{bits}')
+        result=d/f'result{bits}.flac'
+        good(execute(hi,result))
+        assert sf.info(result).subtype==f'PCM_{bits}'
     w.chk_max_br.setChecked(True);w.spn_max_br.setValue(600)
     r=execute(src,d/'limited.flac');good(r)
     assert r['capped_by_max_bitrate'] and r['kbps']<=600.01
     assert not errors
     w.close()
     print('GUI QA PASSED')
-
 

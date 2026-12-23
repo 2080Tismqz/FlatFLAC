@@ -27,6 +27,7 @@ from src.flac_meta import (
     parse_flac_metadata_blocks,
     read_flac_metadata_file,
 )
+from src.flac_pack import SUPPORTED_RATES
 from src.v11_engine import BudgetError, encode_v11
 
 VERSION = "1.1.2"
@@ -203,12 +204,12 @@ def _read_audio_source(src_spec: str, args) -> tuple[np.ndarray, int, int, list[
             info.format not in ("WAV", "WAVEX", "FLAC", "AIFF")
             or info.subtype not in ("PCM_16", "PCM_24")
             or info.channels not in (1, 2)
-            or info.samplerate not in (44100, 48000)
+            or info.samplerate not in SUPPORTED_RATES
             or not (0 < info.frames < 2**30)
         ):
             raise ValueError(
                 f"Unsupported format: {info.format} {info.subtype} {info.channels}ch {info.samplerate} Hz "
-                f"(expected 16/24-bit mono/stereo WAV/FLAC/AIFF at 44.1/48 kHz).\n{_ffmpeg_pipe_hint(src_spec, args)}"
+                f"(expected 16/24-bit mono/stereo WAV/FLAC/AIFF at 44.1/48/96 kHz).\n{_ffmpeg_pipe_hint(src_spec, args)}"
             )
 
         b = 16 if info.subtype == "PCM_16" else 24

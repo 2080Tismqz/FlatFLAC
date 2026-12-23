@@ -9,7 +9,7 @@
 標準 `libFLAC -8`（RFC 9639）向けの決定論的・ゼロパラメータ整数 RDO プリプロセッサ（Vulkan Compute / OpenCL GPU ハイブリッド加速対応）。  
 **100% 標準 `.flac` 再生互換**と完全なメタデータ/ジャケット保持を保ったまま、無タグ `libFLAC -8`（`block 4096`；FlatFLAC は `block 2048`）比で容量を **42%–78%** 削減（22 曲 55 dB SNR 平均 **67.3%** 削減）。`--snr 55` で **`29–38× RT`（CPU）**、**`44–56× RT`（Vulkan GPU 精密モード、CPU 比ビットレート差 `0.00%–0.04%`；`--no-gpu-refine` で `67–82× RT`）** を達成します。
 
-- **リリース（Win64 ZIP / Debian 12 `.deb`）**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.2
+- **リリース（Win64 ZIP / Debian 12 `.deb`）**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI
 - **公開 ABX テスト（EBU SQAM）**: https://2080tismqz.github.io/FlatFLAC/
 - **CLI & GPU 仕様 (`v1.1`)**: [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **設計ノート**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
@@ -17,9 +17,9 @@
 
 ## クイックスタート & CLI 仕様
 
-[Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.2) からビルド済みバイナリを入手できます：
-- **Windows x64**：`flatflac-1.1.2-win64.zip` を展開し `flatflac.exe` を実行（Python・Vulkan SDK 不要）。
-- **Debian 12 (amd64)**：`sudo apt install ./flatflac_1.1.2-1_amd64.deb`（`libvulkan1` は `Suggests:` 指定で必須ではありません）
+[Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI) からビルド済みバイナリを入手できます：
+- **Windows x64**：`FlatFLAC-1.1.2GUI-win64.zip` を展開し `flatflac.exe` を実行（Python・Vulkan SDK 不要）。
+- **Debian 12 (amd64)**：`sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb`（`libvulkan1` は `Suggests:` 指定で必須ではありません）
 
 ```sh
 # 単一ファイル（タグ・ReplayGain・ジャケット・SEEKTABLE を自動保持）
@@ -39,7 +39,7 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 | `--backend` | R-D 推定バックエンド（`--device <idx>`, `--no-gpu-refine`） | `auto`（既定）, `cpu`, `vulkan`, `opencl` | `auto` は `< 30 s` で CPU、長尺/一括で Vulkan → OpenCL → CPU；GPU は既定で `--gpu-refine` 有効、`--no-gpu-refine` 検証失敗時は `--gpu-refine` → `--backend cpu` へ自動フォールバック |
 | 一括・安全 | `-r`, `-j N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--force`, `--dry-run`, `--json` | `stdout` は音声（`-o -`）または JSON/NDJSON のみ | `0` 成功、`2` 引数/形式/再圧縮ガード、`3` 予算不可、`4` I/O・中断、`5` 一括部分失敗 |
 
-**入出力仕様：** 44.1 / 48 kHz の 16/24-bit モノラル・ステレオ FLAC/WAV/AIFF に対応（非対応形式は終了コード `2` と `ffmpeg` パイプ例を表示）。`<name>.flac.flatflac.tmp` へ原子書き込みし `flac -s -t` で検証、既処理ファイル（タグ一致またはフレーム間で変動する `wasted_bits > 0`；16-in-24 等の定数パディング無損失音源は誤検知しません）の再圧縮を自動防止（`--force` で解除）。
+**入出力仕様：** 44.1 / 48 / 96 kHz の 16/24-bit モノラル・ステレオ FLAC/WAV/AIFF に対応（非対応形式は終了コード `2` と `ffmpeg` パイプ例を表示）。`<name>.flac.flatflac.tmp` へ原子書き込みし `flac -s -t` で検証、既処理ファイル（タグ一致またはフレーム間で変動する `wasted_bits > 0`；16-in-24 等の定数パディング無損失音源は誤検知しません）の再圧縮を自動防止（`--force` で解除）。
 
 ---
 

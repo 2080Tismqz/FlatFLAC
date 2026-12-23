@@ -92,7 +92,7 @@ def _run_cli(args: list[str], stdin_bytes: bytes | None = None) -> subprocess.Co
     if not cli_script.exists():
         cli_script = REPO_ROOT / "flatflac.py"
     return subprocess.run(
-        [sys.executable, str(cli_script), *args],
+        [sys.executable, "-X", "utf8", str(cli_script), *args],
         input=stdin_bytes,
         capture_output=True,
         env=env,
@@ -109,7 +109,7 @@ class FlatFLACRegressionTests(unittest.TestCase):
         """Verify flac_pack.assemble() produces valid RFC 9639 streams with exact PCM MD5."""
         with tempfile.TemporaryDirectory(prefix="ff-test-pack-") as td:
             T = Path(td)
-            for bits, fs, ch in [(16, 44100, 2), (24, 48000, 2), (16, 44100, 1)]:
+            for bits, fs, ch in [(16, 44100, 2), (24, 48000, 2), (16, 44100, 1), (16, 96000, 1), (24, 96000, 2)]:
                 x = _make_synthetic_pcm(fs + 317, fs, bits, channels=ch, seed=bits + ch)
                 h, frames = packets(x, fs, bits, 1, block=2048)
                 buf = assemble(x, bits, h, frames)
@@ -303,19 +303,19 @@ class FlatFLACRegressionTests(unittest.TestCase):
             pipe_out.write_bytes(r_out.stdout)
             _verify_flac_t(pipe_out)
 
-            # Exit code 2 on unsupported 96 kHz input + ffmpeg hint
-            bad96 = T / "bad_96k.wav"
-            sf.write(str(bad96), np.zeros((4800, 2), dtype=np.int16), 96000, subtype="PCM_16")
-            r_bad = _run_cli([str(bad96), "-o", str(T / "bad96.flac"), "--auto", "balanced"])
+            # Exit code 2 on unsupported 192 kHz input + ffmpeg hint
+            bad192 = T / "bad_192k.wav"
+            sf.write(str(bad192), np.zeros((4800, 2), dtype=np.int16), 192000, subtype="PCM_16")
+            r_bad = _run_cli([str(bad192), "-o", str(T / "bad192.flac"), "--auto", "balanced"])
             self.assertEqual(r_bad.returncode, 2)
             self.assertIn(b"ffmpeg -i", r_bad.stderr)
 
-            # Exit code 5 on partial batch failure (1 valid + 1 invalid 96 kHz)
+            # Exit code 5 on partial batch failure (1 valid + 1 invalid 192 kHz)
             b_in = T / "batch_in"
             b_out = T / "batch_out"
             b_in.mkdir()
             shutil.copy2(src, b_in / "01_ok.flac")
-            shutil.copy2(bad96, b_in / "02_bad.wav")
+            shutil.copy2(bad192, b_in / "02_bad.wav")
             r_b = _run_cli([str(b_in), "-o", str(b_out), "-j", "2", "--auto", "balanced", "--backend", "cpu", "--json"])
             self.assertEqual(r_b.returncode, 5, r_b.stderr.decode("utf-8", "replace"))
             recs = [json.loads(ln) for ln in r_b.stdout.decode("utf-8").strip().splitlines()]

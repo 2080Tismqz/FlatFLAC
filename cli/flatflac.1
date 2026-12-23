@@ -14,7 +14,7 @@ flatflac \- deterministic CPU and Vulkan/OpenCL GPU hybrid RDO preprocessor for 
 .B flatflac
 quantizes 2,048-sample frames onto a power-of-two integer lattice (independent L/R and exact integer Mid-Side lifting) with whole-track Lagrangian rate-distortion optimization, producing 100% standard RFC 9639 FLAC files playable on any compliant decoder.
 .PP
-Supported inputs are 16-bit or 24-bit mono/stereo PCM FLAC, WAV, or AIFF at 44.1 kHz or 48 kHz. By default, FLAC metadata blocks (Vorbis comments, ReplayGain, cover art, CUESHEET, APPLICATION) are preserved, a fresh SEEKTABLE is rebuilt, and prior FlatFLAC/lossyWAV files are guarded against accidental recompression.
+Supported inputs are 16-bit or 24-bit mono/stereo PCM FLAC, WAV, or AIFF at 44.1, 48 or 96 kHz. By default, FLAC metadata blocks (Vorbis comments, ReplayGain, cover art, CUESHEET, APPLICATION) are preserved, a fresh SEEKTABLE is rebuilt, and prior FlatFLAC/lossyWAV files are guarded against accidental recompression.
 .SH OPTIONS
 .TP
 .BI \-\-bitrate " kbps"
