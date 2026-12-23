@@ -95,6 +95,7 @@ flatflac input.flac output.flac --auto balanced --json
 ## 局限说明
 
 - **适用定位**：面向 400–600 kbps、要求标准 FLAC 生态兼容的便携/归档场景；若不需 FLAC 兼容且目标是 128–256 kbps 极小流媒体，请使用 Opus。
+- **依赖 FLAC 码流特性（不适配 ALAC）**：收益依赖 FLAC 原生逐子帧 `wasted_bits` 右移机制；标准 ALAC 缺少该字段，直接做 `2^s` 格点量化反而增大 ALAC 体积（见 [ALAC 码流边界与实测](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)）。
 - **格式与元数据（`v1.0.0`）**：仅支持 44.1/48 kHz 立体声 16/24-bit WAV/FLAC；标签与封面需另行通过 `metaflac` 回填。
 
 ---

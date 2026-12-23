@@ -95,6 +95,7 @@ Records discrimination (`X = A/B`, binomial *p*-value) and preference separately
 ## Limitations
 
 - **Scope**: Built for 400–600 kbps archival/portable audio inside standard FLAC; not a replacement for Opus at 128–256 kbps where FLAC playback compatibility is unnecessary.
+- **FLAC-specific (no ALAC port)**: Relies on FLAC's native per-subframe `wasted_bits` bit-shift; standard ALAC lacks this field, so `2^s` lattice quantization increases ALAC file size ([ALAC empirical analysis](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)).
 - **Format & Metadata (`v1.0.0`)**: Stereo 16/24-bit at 44.1/48 kHz WAV/FLAC only; copy Vorbis tags/artwork separately with `metaflac`.
 
 ---

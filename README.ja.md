@@ -93,6 +93,7 @@ flatflac input.flac output.flac --auto balanced --json
 ## 制限事項
 
 - 400–600 kbps の標準 FLAC 互換・高波形忠実度向けであり、FLAC 互換不要な 128–256 kbps 配信では Opus を推奨します。
+- **FLAC 固有仕様（ALAC 非対応）**：FLAC のサブフレーム単位 `wasted_bits` シフトに依存するため、同フィールドを持たない標準 ALAC には直接移植できません（[ALAC 検証記録](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)）。
 - `v1.0.0` は 44.1/48 kHz ステレオ 16/24-bit WAV/FLAC のみ対応。タグ・画像は `metaflac` 等で別途付与してください。
 
 ---
