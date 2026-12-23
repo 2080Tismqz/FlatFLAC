@@ -4,6 +4,8 @@
 
 **[图形界面 1.1.2GUI](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI)** · Windows x64 / Debian 12 amd64 · [GUI.md](cli/GUI.md)
 
+1.1.2GUI 原生支持 44.1、48 和 96 kHz，无需重采样。拖入文件或文件夹，选择平均码率或整曲 SNR。45、55、65 dB 三档按整曲所有声道的总信号能量与总误差能量计算。启用码率上限时，优先满足上限。**处理有损，请保留原件。**
+
 ![FlatFLAC GUI](docs/gui.png)
 
 面向标准 `libFLAC -8`（RFC 9639）的确定性、零权重整数率失真（RDO）预处理器，支持 Vulkan Compute / OpenCL GPU 混合加速。  
@@ -18,8 +20,8 @@
 ## 快速上手与 CLI 契约
 
 从 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI) 获取预编译发行版：
-- **Windows x64**：解压 `FlatFLAC-1.1.2GUI-win64.zip` 直接运行 `flatflac.exe`（免安装，无需 Python 或 Vulkan SDK）。
-- **Debian 12 (amd64)**：`sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb`（`libvulkan1` 位于 `Suggests:`，无显卡服务器不强制安装）
+- **Windows x64** · `FlatFLAC-1.1.2GUI-win64.zip` — 完整解压后双击 `FlatFLAC-GUI.exe`。命令行使用 `flatflac.exe`。
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb` — 从应用菜单打开 FlatFLAC，或运行 `flatflac-gui`。
 
 ```sh
 # 单文件处理（自动搬运标签、ReplayGain、封面并重建合法 SEEKTABLE）

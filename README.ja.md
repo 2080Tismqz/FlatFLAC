@@ -4,6 +4,8 @@
 
 **[デスクトップ版 1.1.2GUI](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI)** · Windows x64 / Debian 12 amd64 · [GUI.md](cli/GUI.md)
 
+1.1.2GUI は 44.1、48、96 kHz をリサンプリングせずに扱えます。ファイルやフォルダーをドロップし、平均ビットレートか曲全体の SNR を選びます。45、55、65 dB のプリセットは全チャンネルの曲全体のエネルギーから計算します。ビットレート上限が優先されます。**非可逆処理のため、原本を保存してください。**
+
 ![FlatFLAC GUI](docs/gui.png)
 
 標準 `libFLAC -8`（RFC 9639）向けの決定論的・ゼロパラメータ整数 RDO プリプロセッサ（Vulkan Compute / OpenCL GPU ハイブリッド加速対応）。  
@@ -18,8 +20,8 @@
 ## クイックスタート & CLI 仕様
 
 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI) からビルド済みバイナリを入手できます：
-- **Windows x64**：`FlatFLAC-1.1.2GUI-win64.zip` を展開し `flatflac.exe` を実行（Python・Vulkan SDK 不要）。
-- **Debian 12 (amd64)**：`sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb`（`libvulkan1` は `Suggests:` 指定で必須ではありません）
+- **Windows x64** · `FlatFLAC-1.1.2GUI-win64.zip` — ZIP をすべて展開し、`FlatFLAC-GUI.exe` を起動します。CLI は `flatflac.exe` です。
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb` — アプリメニューから FlatFLAC を開くか、`flatflac-gui` を実行します。
 
 ```sh
 # 単一ファイル（タグ・ReplayGain・ジャケット・SEEKTABLE を自動保持）

@@ -2,10 +2,14 @@
 
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
+
+FlatFLAC 1.1.2GUI accepts 44.1, 48 and 96 kHz audio without resampling. Drop a file or folder into the window and choose an average bitrate or a whole-track SNR target. The 45, 55 and 65 dB presets use both channels over the full track. A bitrate cap takes priority. **Processing is lossy. Keep your originals.**
+
+
 Deterministic, zero-weight integer RDO preprocessor for standard `libFLAC -8` (RFC 9639) with optional Vulkan Compute & OpenCL GPU acceleration.  
 Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -8` (`block 4096`; FlatFLAC uses `block 2048`; mean **67.3%** across 22 tracks at 55 dB SNR) with **100% standard `.flac` playback**, full metadata/cover-art preservation, whole-track bitrate/SNR control, **`29–38× RT`** CPU throughput, and **`44–56× RT`** Vulkan GPU hybrid throughput (**`0.00%–0.04%`** bitrate delta vs. exact CPU; **`67–82× RT`** with `--no-gpu-refine`).
 
-- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.2
+- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI
 - **Live Open ABX Test (EBU SQAM)**: https://2080tismqz.github.io/FlatFLAC/
 - **CLI & GPU Spec (`v1.1`)**: [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **Design Notes & Ablations**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
@@ -13,9 +17,9 @@ Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -
 
 ## Quick Start & CLI Contract
 
-Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.2):
-- **Windows x64**: extract `flatflac-1.1.2-win64.zip` and run `flatflac.exe` (self-contained; no Python or Vulkan SDK required).
-- **Debian 12 (amd64)**: `sudo apt install ./flatflac_1.1.2-1_amd64.deb` (`libvulkan1` is optional under `Suggests:`)
+Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI):
+- **Windows x64** · `FlatFLAC-1.1.2GUI-win64.zip` — Extract the entire ZIP and open `FlatFLAC-GUI.exe`. Use `flatflac.exe` for the CLI.
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb` — Open FlatFLAC from the applications menu or run `flatflac-gui`.
 
 ```sh
 # Single file (preserves tags, ReplayGain, cover art, rebuilt SEEKTABLE)
