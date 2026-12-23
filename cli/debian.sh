@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 export LC_ALL=C
-VER="1.1.3"
+VER="1.1.4"
 dest=$(mktemp -d)
 app="$dest/usr/lib/flatflac"
 mkdir -p "$app/bin" "$dest/usr/bin" "$dest/DEBIAN" "$dest/usr/share/doc/flatflac" "$dest/usr/share/man/man1"

@@ -2,20 +2,20 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **日本語**
 
-**[CLI + GUI 1.1.3](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.3)** · Windows x64 / Debian 12 amd64 · [GUI.md](cli/GUI.md)
+**[CLI + GUI 1.1.4](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.4)** · Windows x64 / Debian 12 amd64 · [GUI.md](cli/GUI.md)
 
-**CLI と GUI の両方で 96 kHz 入力の制限を解除しました。** 入力のサンプリング周波数を維持します。
+**GUI は既定でミュージックフォルダーに保存します。** 元のファイル名に .flac を付け、重複時は ` (1)`、` (2)` を追加します。CLI は `--auto-rename` に対応し、どちらも 96 kHz を扱えます。
 
 ファイルやフォルダーをドロップし、平均ビットレートか曲全体の SNR を選びます。45、55、65 dB のプリセットは全チャンネルの曲全体のエネルギーから計算します。ビットレート上限が優先されます。**非可逆処理のため、原本を保存してください。**
 
-[FlatFLAC-1.1.3-python.zip](https://github.com/2080Tismqz/FlatFLAC/releases/download/v1.1.3/FlatFLAC-1.1.3-python.zip) · [Python CPU 版の導入方法](cli/PORTABLE.md)
+[FlatFLAC-1.1.4-python.zip](https://github.com/2080Tismqz/FlatFLAC/releases/download/v1.1.4/FlatFLAC-1.1.4-python.zip) · [Python CPU 版の導入方法](cli/PORTABLE.md)
 
 ![FlatFLAC GUI（英語）](docs/gui.png)
 
 標準 `libFLAC -8`（RFC 9639）向けの決定論的・ゼロパラメータ整数 RDO プリプロセッサ（Vulkan Compute / OpenCL GPU ハイブリッド加速対応）。  
-**100% 標準 `.flac` 再生互換**と完全なメタデータ/ジャケット保持を保ったまま、無タグ `libFLAC -8`（`block 4096`；FlatFLAC は `block 2048`）比で容量を **42%–78%** 削減（22 曲 55 dB SNR 平均 **67.3%** 削減）。`--snr 55` で **`29–38× RT`（CPU）**、**`44–56× RT`（Vulkan GPU 精密モード、CPU 比ビットレート差 `0.00%–0.04%`；`--no-gpu-refine` で `67–82× RT`）** を達成します。
+**100% 標準 `.flac` 再生互換**と完全なメタデータ/ジャケット保持を保ったまま、無タグ `libFLAC -8`（`block 4096`；FlatFLAC は `block 2048`）比で容量を **42%–78%** 削減（22 曲 55 dB SNR 平均ビットレート **67.3%** 削減）。`--snr 55` で **`29–38× RT`（CPU）**、**`44–56× RT`（Vulkan GPU 精密モード、CPU 比ビットレート差 `0.00%–0.04%`；`--no-gpu-refine` で `67–82× RT`）** を達成します。
 
-- **リリース（Win64 ZIP / Debian 12 `.deb`）**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.3
+- **リリース（Win64 ZIP / Debian 12 `.deb`）**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.4
 - **公開 ABX テスト（EBU SQAM）**: https://2080tismqz.github.io/FlatFLAC/
 - **CLI & GPU 仕様 (`v1.1`)**: [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **設計ノート**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
@@ -23,9 +23,9 @@
 
 ## クイックスタート & CLI 仕様
 
-[Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.3) からビルド済みバイナリを入手できます：
-- **Windows x64** · `FlatFLAC-1.1.3-win64.zip` — ZIP をすべて展開し、`FlatFLAC-GUI.exe` を起動します。CLI は `flatflac.exe` です。
-- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.1.3-1_amd64.deb` — アプリメニューから FlatFLAC を開くか、`flatflac-gui` を実行します。
+[Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.4) からビルド済みバイナリを入手できます：
+- **Windows x64** · `FlatFLAC-1.1.4-win64.zip` — ZIP をすべて展開し、`FlatFLAC-GUI.exe` を起動します。CLI は `flatflac.exe` です。
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.1.4-1_amd64.deb` — アプリメニューから FlatFLAC を開くか、`flatflac-gui` を実行します。
 
 ```sh
 # 単一ファイル（タグ・ReplayGain・ジャケット・SEEKTABLE を自動保持）
@@ -90,6 +90,8 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 *（比較基準は `FlatFLAC (block 2048)` 対 無タグ `libFLAC -8 (block 4096)`。全 4 曲 `55.000–55.001 dB`・`flac -t` 合格、OpenCL も同一ビットレート。`--no-gpu-refine` 時は **`66.7–81.8× RT`** / `+0.47%–+2.05%`、デコード後 SNR 検証未達時は `--gpu-refine` → `--backend cpu` へ自動フォールバック。）*
 
 全 22 曲サマリー（平均 **459.3 kbps** vs. 無タグ `libFLAC -8 (block 4096)` **1,403.6 kbps** = **−67.3%**、曲別 **42.3%–78.4%**；CSV 内の `auto55_rt` は `v1.0.0` 基準、上表 4 曲は `v1.1.1` 実測値）：[benchmarks/private_benchmark.csv](benchmarks/private_benchmark.csv)。
+
+55 dB の 22 曲の曲別削減率の平均は、同じブロック長 2048 では **64.70%**、無損失側 4096 では **64.65%** です。67.3% は平均ビットレートの比から算出しています。 [CSV](benchmarks/block_size.csv)
 
 ---
 

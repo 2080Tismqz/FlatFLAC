@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.4
+
+- The GUI defaults to Music and preserves the original stem. Existing names get numbered by default, including batch collisions. CLI users can select `--auto-rename`.
+- Added a matched 2048-sample lossless reference for the archived 22-track benchmark.
+
 ## 1.1.3
 
 - CLI and GUI now ship together on Windows x64 and Debian 12 amd64. Both report 1.1.3.

@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import QLocale, QTimer, QSettings, Qt, QThread, pyqtSignal
+from PyQt6.QtCore import QStandardPaths, QLocale, QTimer, QSettings, Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QIcon, QPainter, QPen, QPixmap, QColor, QDragEnterEvent, QDropEvent, QFont
 from PyQt6.QtWidgets import (
     QApplication,
@@ -45,8 +45,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CLI_SCRIPT = REPO_ROOT / "flatflac.py"
 if not CLI_SCRIPT.is_file():
     CLI_SCRIPT = REPO_ROOT / "cli" / "flatflac.py"
-VERSION = "1.1.3"
+VERSION = "1.1.4"
 PORTABLE = (REPO_ROOT / "PORTABLE.md").is_file()
+
+def music_directory() -> Path:
+    music = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)
+    return Path(music) if music else Path.home() / "Music"
+
 
 def _icon():
     pix = QPixmap(64, 64)
@@ -405,7 +410,7 @@ class FlatFLACWindow(QMainWindow):
         self.lbl_output = QLabel()
         self.lbl_output.setFixedWidth(74)
         self.edit_output = QLineEdit()
-        self.edit_output.textChanged.connect(self._update_cmd_preview)
+        self.edit_output.textChanged.connect(self._on_input_changed)
         self.btn_pick_out = QPushButton()
         self.btn_pick_out.clicked.connect(self._pick_output)
         self.chk_in_place = QCheckBox()
@@ -413,6 +418,10 @@ class FlatFLACWindow(QMainWindow):
         out_row.addWidget(self.lbl_output)
         out_row.addWidget(self.edit_output, 1)
         out_row.addWidget(self.btn_pick_out)
+        self.chk_auto_rename = QCheckBox()
+        self.chk_auto_rename.setChecked(True)
+        self.chk_auto_rename.toggled.connect(self._update_cmd_preview)
+        out_row.addWidget(self.chk_auto_rename)
         out_row.addWidget(self.chk_in_place)
         io_layout.addLayout(out_row)
 
@@ -532,6 +541,8 @@ class FlatFLACWindow(QMainWindow):
         self.chk_verify.setChecked(True)
         self.chk_dry_run = QCheckBox()
         self.chk_force = QCheckBox()
+        self.chk_force.toggled.connect(self._sync_mode_controls)
+        self.chk_skip_existing.toggled.connect(self._sync_mode_controls)
         self.chk_no_metadata = QCheckBox()
         self.chk_no_encoder_tag = QCheckBox()
 
@@ -677,7 +688,9 @@ class FlatFLACWindow(QMainWindow):
         self.btn_pick_file.setText(self._tr("选择文件", "File…"))
         self.btn_pick_dir.setText(self._tr("选择文件夹", "Folder…"))
         self.lbl_output.setText(self._tr("输出路径", "Output"))
-        self.edit_output.setPlaceholderText(self._tr("留空则自动生成 .flatflac.flac 或 _flatflac 目录", "Auto-generated if empty"))
+        self.chk_auto_rename.setText(self._tr("重名时编号", "Auto-rename"))
+        self.chk_auto_rename.setToolTip(self._tr("保留已有文件，新文件依次加 (1)、(2)。跳过、强制覆盖或原地替换优先。", "Keep existing files and add (1), (2), etc. Skip, force and in-place take priority."))
+        self._on_input_changed()
         self.btn_pick_out.setText(self._tr("浏览…", "Browse…"))
         self.chk_in_place.setText(self._tr("原地替换", "In-place"))
 
@@ -742,14 +755,14 @@ class FlatFLACWindow(QMainWindow):
             self.table.item(i, 0).setText(self._tr(label, status))
 
     def _on_input_changed(self) -> None:
-        p = self.edit_input.text().strip().strip('"')
-        if p and not self.chk_in_place.isChecked() and not self.edit_output.text().strip():
-            path = Path(p)
-            if path.is_dir():
-                self.edit_output.setPlaceholderText(str(path.parent / (path.name + "_flatflac")))
-            elif path.suffix:
-                self.edit_output.setPlaceholderText(str(path.with_name(path.stem + ".flatflac.flac")))
+        if not self.edit_output.text().strip():
+            self.edit_output.setPlaceholderText(self._effective_output() or str(music_directory()))
         self._update_cmd_preview()
+
+    def _rename_active(self):
+        return self.chk_auto_rename.isChecked() and not (
+            self.chk_in_place.isChecked() or self.chk_force.isChecked() or self.chk_skip_existing.isChecked()
+        )
 
     def _sync_mode_controls(self) -> None:
         self.cmb_auto.setEnabled(self.rb_auto.isChecked())
@@ -763,6 +776,7 @@ class FlatFLACWindow(QMainWindow):
         in_place = self.chk_in_place.isChecked()
         self.edit_output.setEnabled(not in_place)
         self.btn_pick_out.setEnabled(not in_place)
+        self.chk_auto_rename.setEnabled(not (in_place or self.chk_force.isChecked() or self.chk_skip_existing.isChecked()))
 
         backend = self.cmb_backend.currentData()
         gpu_possible = backend in ("auto", "vulkan", "opencl")
@@ -770,7 +784,7 @@ class FlatFLACWindow(QMainWindow):
         self.chk_gpu_refine.setEnabled(gpu_possible)
 
         self._update_hint()
-        self._update_cmd_preview()
+        self._on_input_changed()
 
     def _update_hint(self):
         if self.rb_bitrate.isChecked():
@@ -785,17 +799,23 @@ class FlatFLACWindow(QMainWindow):
         if self.chk_in_place.isChecked():
             return ""
         out = self.edit_output.text().strip().strip('"')
-        if out:
-            return out
         inp = self.edit_input.text().strip().strip('"')
         if not inp:
             return ""
         p = Path(inp)
         if not p.name:
             return ""
+        if out:
+            if p.is_file() and Path(out).is_dir():
+                return str(Path(out) / (p.stem + ".flac"))
+            return out
+        music = music_directory()
         if p.is_dir():
-            return str(p.parent / (p.name + "_flatflac"))
-        return str(p.with_name(p.stem + ".flatflac.flac"))
+            dest = music / p.name
+            if dest.resolve() == p.resolve():
+                dest = music / (p.name + "_flatflac")
+            return str(dest)
+        return str(music / (p.stem + ".flac"))
 
     def _build_cli_args(self, *, for_preview: bool = False) -> list[str]:
         args: list[str] = []
@@ -824,6 +844,8 @@ class FlatFLACWindow(QMainWindow):
             args.append("-r")
         if self.spn_jobs.value() > 1:
             args.extend(["-j", str(self.spn_jobs.value())])
+        if self._rename_active():
+            args.append("--auto-rename")
         if self.chk_skip_existing.isChecked():
             args.append("--skip-existing")
         if self.chk_keep_smaller.isChecked():
@@ -905,11 +927,11 @@ class FlatFLACWindow(QMainWindow):
     def _pick_output(self) -> None:
         inp = self.edit_input.text().strip().strip('"')
         if inp and Path(inp).is_dir():
-            path = QFileDialog.getExistingDirectory(self, self._tr("选择输出文件夹", "Select Output Folder"), inp)
+            path = QFileDialog.getExistingDirectory(self, self._tr("选择输出文件夹", "Select Output Folder"), str(music_directory()))
             if path:
                 self.edit_output.setText(path)
         else:
-            start_dir = str(Path(inp).parent) if inp else self.settings.value("last_dir", str(Path.home()))
+            start_dir = self._effective_output() or str(music_directory())
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self._tr("保存输出 FLAC", "Save Output FLAC"),
@@ -948,6 +970,7 @@ class FlatFLACWindow(QMainWindow):
         s.setValue("gpu_refine", self.chk_gpu_refine.isChecked())
         s.setValue("recursive", self.chk_recursive.isChecked())
         s.setValue("jobs", self.spn_jobs.value())
+        s.setValue("auto_rename", self.chk_auto_rename.isChecked())
         s.setValue("skip_existing", self.chk_skip_existing.isChecked())
         s.setValue("keep_smaller", self.chk_keep_smaller.isChecked())
         s.setValue("verify", self.chk_verify.isChecked())
@@ -978,6 +1001,7 @@ class FlatFLACWindow(QMainWindow):
         self.chk_gpu_refine.setChecked(str(s.value("gpu_refine", "true")).lower() == "true")
         self.chk_recursive.setChecked(str(s.value("recursive", "false")).lower() == "true")
         self.spn_jobs.setValue(int(s.value("jobs", 1)))
+        self.chk_auto_rename.setChecked(str(s.value("auto_rename", "true")).lower() == "true")
         self.chk_skip_existing.setChecked(str(s.value("skip_existing", "false")).lower() == "true")
         self.chk_keep_smaller.setChecked(str(s.value("keep_smaller", "false")).lower() == "true")
         self.chk_verify.setChecked(str(s.value("verify", "true")).lower() == "true")
@@ -1002,7 +1026,7 @@ class FlatFLACWindow(QMainWindow):
         if inplace and source.is_file() and source.suffix.lower() != ".flac":
             QMessageBox.warning(self, "FlatFLAC", self._tr("原地替换只支持 FLAC 文件。", "In-place encoding requires a FLAC file."))
             return
-        if not inplace and ((source.is_file() and Path(out).suffix.lower() != ".flac") or source.resolve() == Path(out).resolve()):
+        if not inplace and ((source.is_file() and Path(out).suffix.lower() != ".flac") or (source.resolve() == Path(out).resolve() and not (source.is_file() and self._rename_active()))):
             QMessageBox.warning(self, "FlatFLAC", self._tr("请选择独立的输出目录或 .flac 文件。", "Choose a separate folder or a .flac output file."))
             return
         if not self.chk_dry_run.isChecked() and (inplace or self.chk_force.isChecked() or self.txt_extra.text().strip()):

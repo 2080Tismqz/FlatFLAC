@@ -1,4 +1,4 @@
-"""FlatFLAC v1.1.3 CLI — deterministic CPU & Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC."""
+"""FlatFLAC v1.1.4 CLI — deterministic CPU & Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC."""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +30,7 @@ from src.flac_meta import (
 from src.flac_pack import SUPPORTED_RATES
 from src.v11_engine import BudgetError, encode_v11
 
-VERSION = "1.1.3"
+VERSION = "1.1.4"
 PRESETS = {"compact": 45.0, "balanced": 55.0, "quality": 65.0}
 SUPPORTED_EXTS = {".flac", ".wav", ".wave", ".aif", ".aiff", ".aifc"}
 STDIN_RAM_LIMIT = 256 * 1024 * 1024  # 256 MB before spilling stdin to temporary file
@@ -226,6 +226,20 @@ def _read_audio_source(src_spec: str, args) -> tuple[np.ndarray, int, int, list[
             spill_path.unlink(missing_ok=True)
 
 
+def _free_name(path: Path, reserved=None) -> Path:
+    """Preserve the stem and choose the lowest available suffix."""
+    candidate = path
+    index = 0
+    while os.path.lexists(_win_long(candidate)) or (
+        reserved is not None and os.path.normcase(str(candidate)) in reserved
+    ):
+        index += 1
+        candidate = path.with_name(f"{path.stem} ({index}){path.suffix}")
+    if reserved is not None:
+        reserved.add(os.path.normcase(str(candidate)))
+    return candidate
+
+
 def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) -> dict:
     start = time.perf_counter()
     is_stdin = (src_spec == "-")
@@ -237,6 +251,10 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
         assert out_path is not None
         if out_path.suffix.lower() != ".flac":
             raise ValueError(f"Output path must end with .flac: {out_path}")
+        original_out = out_path
+        if getattr(args, "auto_rename", False):
+            out_path = _free_name(original_out)
+            out_spec = str(out_path)
         same_file = (src_path is not None and out_path.exists() and src_path.resolve() == out_path.resolve())
         if same_file and not args.in_place:
             raise ValueError("Input and output are the same path; pass --in-place explicitly for atomic replacement")
@@ -383,10 +401,19 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
                 subprocess.run([verifier, "-s", "-t", _win_long(tmp_path)], check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if same_file or args.force:
                 os.replace(_win_long(tmp_path), _win_long(out_path))
-            elif os.name == "nt":
-                os.rename(_win_long(tmp_path), _win_long(out_path))
             else:
-                os.link(tmp_path, out_path)
+                while True:
+                    try:
+                        if os.name == "nt":
+                            os.rename(_win_long(tmp_path), _win_long(out_path))
+                        else:
+                            os.link(tmp_path, out_path)
+                        break
+                    except FileExistsError:
+                        if not getattr(args, "auto_rename", False):
+                            raise
+                        out_path = _free_name(original_out)
+                        out_spec = str(out_path)
         finally:
             _unregister_tmp(tmp_path)
             if tmp_path.exists():
@@ -498,6 +525,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-bitrate", type=float, default=None, help="Bitrate cap (kbps) combined with --snr/--auto")
     p.add_argument("-r", "--recursive", action="store_true", help="Recurse into subdirectories in directory batch mode")
     p.add_argument("-j", "--jobs", type=int, default=1, help="Parallel file jobs in batch mode (default: 1)")
+    p.add_argument("--auto-rename", action="store_true", help="Keep existing files and append (1), (2), ... on conflicts")
     p.add_argument("--skip-existing", action="store_true", help="Skip files whose output already exists")
     p.add_argument("--keep-smaller", action="store_true", help="Copy original FLAC unchanged if output is not smaller")
     p.add_argument("--in-place", action="store_true", help="Allow atomic in-place replacement of source files")
@@ -533,6 +561,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.output_pos and args.output_opt:
         parser.error("Specify output either positionally or with -o/--output, not both")
     args.output = args.output_opt or args.output_pos
+
+    if args.auto_rename and (args.force or args.skip_existing or args.in_place or args.output == "-"):
+        print("flatflac: --auto-rename requires file output and excludes --force, --skip-existing and --in-place", file=sys.stderr)
+        return 2
 
     # Validate numeric arguments
     for name, val in (("bitrate", args.bitrate), ("snr", args.snr), ("max_bitrate", args.max_bitrate)):
@@ -571,6 +603,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         pattern = "**/*" if args.recursive else "*"
         files = sorted([p for p in in_dir.glob(pattern) if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS])
+        dest_root = out_dir.resolve()
+        if dest_root != in_dir.resolve() and dest_root.is_relative_to(in_dir.resolve()):
+            files = [f for f in files if not f.resolve().is_relative_to(dest_root)]
         if not files:
             print(f"flatflac: no supported audio files found in {in_dir}", file=sys.stderr)
             return 2
@@ -589,9 +624,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                     return 2
 
         pairs = []
+        reserved = set()
         for f in files:
             rel = f.relative_to(in_dir).with_suffix(".flac")
-            pairs.append((str(f), str(out_dir / rel)))
+            dest = out_dir / rel
+            if args.auto_rename:
+                dest = _free_name(dest, reserved)
+            pairs.append((str(f), str(dest)))
 
         if len({os.path.normcase(dst) for _, dst in pairs}) != len(pairs):
             print("flatflac: multiple inputs would write the same FLAC file. Rename one source first.", file=sys.stderr)

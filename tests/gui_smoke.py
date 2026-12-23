@@ -14,6 +14,7 @@ app.setStyle('Fusion')
 with tempfile.TemporaryDirectory() as tmp:
     d=Path(tmp)
     gui.QSettings=lambda *args:QSettings(str(d/'settings.ini'),QSettings.Format.IniFormat)
+    gui.music_directory=lambda:d/'Music'
     w=gui.FlatFLACWindow()
     w.lang='zh';w._apply_lang()
     w.ensurePolished()
@@ -72,6 +73,20 @@ with tempfile.TemporaryDirectory() as tmp:
     r=execute(src,d/'c.flac');good(r)
     assert r['kbps']<=600.01 and 'trace' in r
     before=g.read_bytes()
+    assert w.chk_auto_rename.isChecked()
+    good(execute(src,g))
+    assert (d/'b (1).flac').exists() and before==g.read_bytes()
+    good(execute(src,''))
+    default=d/'Music'/(src.stem+'.flac')
+    assert default.is_file()
+    good(execute(src,''))
+    assert default.with_name(src.stem+' (1).flac').exists()
+    original=d/'Music'/'original.flac'
+    sf.write(original,signal,44100,subtype='PCM_16')
+    untouched=original.read_bytes()
+    good(execute(original,''))
+    assert (d/'Music'/'original (1).flac').exists() and original.read_bytes()==untouched
+    w.chk_auto_rename.setChecked(False)
     assert 'error' in execute(src,g)
     assert before==g.read_bytes()
     w.chk_force.setChecked(True);w.btn_start.click()
@@ -97,10 +112,19 @@ with tempfile.TemporaryDirectory() as tmp:
         w.edit_output.setText('D:/Music/Export')
         w.lbl_status.setText('已编码 2 项  ·  仅检查 0 项  ·  跳过 0 项')
         w.grab().save(sys.argv[2])
+    w.chk_auto_rename.setChecked(True)
     w.chk_skip_existing.setChecked(True)
     execute(folder,dest)
     assert all(r['status']=='skipped_existing' for r in w.results)
     w.chk_skip_existing.setChecked(False)
+    both=d/'batch'
+    both.mkdir()
+    sf.write(both/'song.wav',signal,44100,subtype='PCM_16')
+    sf.write(both/'song.flac',signal,44100,subtype='PCM_16')
+    execute(both,'')
+    assert len(w.results)==2
+    for r in w.results:good(r)
+    assert {p.name for p in (d/'Music'/'batch').glob('*.flac')}=={'song.flac','song (1).flac'}
     w.chk_recursive.setChecked(False)
     w.cmb_backend.setCurrentIndex(max(0,w.cmb_backend.findData('auto')))
     good(execute(src,d/'default.flac'))
