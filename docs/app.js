@@ -29,6 +29,9 @@ const I18N = {
     comm_title: "Community ABX Results (Collected via GitHub Issues)",
     loading: "Decoding lossless & FlatFLAC streams in Web Audio API...",
     trial_of: (i, n) => `Trial ${i} of ${n} — listen to A, B, and X freely, then answer below.`,
+    next_toast: (done, n) => `✔ Answer ${done}/${n} recorded — NEW trial ${done + 1} of ${n} started (X is re-drawn, selector reset to A)`,
+    last_toast: "✔ All trials answered — one last question below",
+    shortcuts2: "Answer: 4 = X is A · 5 = X is B",
     stat_score: "Correct X",
     stat_p: "Binomial p-value",
     stat_pref: "Preference",
@@ -69,6 +72,9 @@ const I18N = {
     comm_title: "社区公开 ABX 统计（由 GitHub Issues 自动收集）",
     loading: "正在用浏览器原生 Web Audio API 解码两份标准 FLAC...",
     trial_of: (i, n) => `第 ${i} / ${n} 轮 —— 自由切换对比 A、B、X 后在下方作答`,
+    next_toast: (done, n) => `✔ 已记录第 ${done}/${n} 轮 —— 已进入第 ${done + 1} 轮（X 已重新随机，选择已复位到 A）`,
+    last_toast: "✔ 全部试次已作答 —— 还剩最后一个偏好问题",
+    shortcuts2: "作答：4 = X 是 A · 5 = X 是 B",
     stat_score: "X 辨别正确",
     stat_p: "二项检验 p 值",
     stat_pref: "听感偏好",
@@ -109,6 +115,9 @@ const I18N = {
     comm_title: "コミュニティ ABX 統計（GitHub Issues 自動集計）",
     loading: "Web Audio API で標準 FLAC をデコード中...",
     trial_of: (i, n) => `試行 ${i} / ${n} — A・B・X を自由に切り替えて回答してください`,
+    next_toast: (done, n) => `✔ ${done}/${n} 回目を記録 — 試行 ${done + 1} を開始（X は再抽選、選択は A にリセット）`,
+    last_toast: "✔ 全試行の回答完了 — 最後に好みを選んでください",
+    shortcuts2: "回答：4 = X は A · 5 = X は B",
     stat_score: "X 正答数",
     stat_p: "二項検定 p 値",
     stat_pref: "好み",
@@ -269,6 +278,33 @@ function startPlayback(fromSec = offsetSec) {
 function updateStageHeader() {
   document.getElementById("stage-clip-title").textContent = selectedClip.title[lang] || selectedClip.title.en;
   document.getElementById("stage-progress").textContent = I18N[lang].trial_of(session.idx + 1, session.n);
+  const bar = document.getElementById("trial-dots");
+  if (bar) {
+    bar.innerHTML = session.trials
+      .map((t, i) => `<span class="dot ${i < session.idx ? "done" : i === session.idx ? "cur" : ""}"></span>`)
+      .join("");
+  }
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 4500);
+}
+
+function resetSelection() {
+  // New trial: always return to A so the previous X/B selection never lingers
+  activeSlot = "A";
+  if (playing) applySlotGains();
+  else document.querySelectorAll(".abx-btn").forEach((b) => b.classList.toggle("active", b.dataset.src === "A"));
+  document.querySelectorAll(".vote-btn, .pref-btn, .abx-btn").forEach((b) => b.blur());
 }
 
 async function beginSession() {
@@ -330,6 +366,7 @@ async function beginSession() {
     offsetSec = 0;
     updateStageHeader();
     startPlayback(0);
+    document.getElementById("toast").classList.add("hidden");
     status.textContent = "";
     document.getElementById("abx-stage").scrollIntoView({ behavior: "smooth" });
   } catch (err) {
@@ -347,11 +384,19 @@ function recordVote(slotGuess) {
   session.idx += 1;
   if (session.idx < session.n) {
     updateStageHeader();
-    applySlotGains();
+    resetSelection();
+    showToast(I18N[lang].next_toast(session.idx, session.n));
+    document.getElementById("abx-stage").classList.remove("pulse");
+    void document.getElementById("abx-stage").offsetWidth;
+    document.getElementById("abx-stage").classList.add("pulse");
   } else {
     // Ask preference BEFORE revealing hidden A/B mapping!
+    resetSelection();
+    updateStageHeader();
     document.querySelector(".vote-box").classList.add("hidden");
     document.getElementById("pref-box").classList.remove("hidden");
+    showToast(I18N[lang].last_toast);
+    document.getElementById("pref-box").scrollIntoView({ behavior: "smooth", block: "center" });
   }
 }
 
@@ -498,7 +543,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("submit-gh-btn").onclick = submitToGitHub;
   document.getElementById("download-json-btn").onclick = downloadJson;
   document.getElementById("again-btn").onclick = () => {
+    stopAudio(true);
+    session = null;
     document.getElementById("result-stage").classList.add("hidden");
+    document.getElementById("abx-stage").classList.add("hidden");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   document.addEventListener("keydown", (e) => {
@@ -507,6 +555,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (e.key === "1") { activeSlot = "A"; playing ? applySlotGains() : startPlayback(offsetSec); }
     if (e.key === "2") { activeSlot = "B"; playing ? applySlotGains() : startPlayback(offsetSec); }
     if (e.key === "3") { activeSlot = "X"; playing ? applySlotGains() : startPlayback(offsetSec); }
+    if (e.key === "4" && !document.getElementById("pref-box").offsetParent) recordVote("A");
+    if (e.key === "5" && !document.getElementById("pref-box").offsetParent) recordVote("B");
   });
 
   const resp = await fetch("clips.json");

@@ -160,3 +160,16 @@ hr { border: none; border-top: 1px solid var(--border); margin: 18px 0; }
 .small { font-size: 0.85rem; }
 .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.85rem; }
 .footer { text-align: center; padding: 14px 0 28px; }
+
+/* ABX usability: progress dots, next-trial toast, pulse */
+.trial-dots { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.trial-dots .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--border); border: 2px solid var(--border); }
+.trial-dots .dot.done { background: #2e9d5b; border-color: #2e9d5b; }
+.trial-dots .dot.cur { background: #fff; border-color: var(--orange); box-shadow: 0 0 0 3px rgba(201,88,26,0.25); }
+.toast { background: #e9f7ef; border: 1px solid #2e9d5b; color: #17603a; border-radius: 8px; padding: 10px 14px; font-weight: 600; margin: 10px 0; position: sticky; top: 64px; z-index: 15; }
+.toast.flash { animation: toastflash 0.9s ease; }
+@keyframes toastflash { 0% { transform: scale(0.97); background: #b9ebcd; } 100% { transform: scale(1); background: #e9f7ef; } }
+#abx-stage.pulse { animation: stagepulse 0.7s ease; }
+@keyframes stagepulse { 0% { box-shadow: 0 0 0 0 rgba(36,87,181,0.55); } 100% { box-shadow: 0 0 0 14px rgba(36,87,181,0); } }
+.vote-btn:focus, .pref-btn:focus { outline: none; }
+@media (hover: none) { .vote-btn:hover { background: #fff; color: var(--navy); } .pref-btn:hover { background: #fff; color: var(--orange); } }

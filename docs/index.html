@@ -72,12 +72,15 @@
         <div>
           <h2 id="stage-clip-title"></h2>
           <p id="stage-progress" class="muted"></p>
+          <div id="trial-dots" class="trial-dots"></div>
         </div>
         <div class="volume-box">
           <label for="volume-slider" data-i18n="vol_label">Volume</label>
           <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.85" />
         </div>
       </div>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
       <div class="transport">
         <button id="btn-play" class="btn secondary" data-i18n="play_btn">▶ Play / Pause (Space)</button>
@@ -96,7 +99,7 @@
 
       <div class="loop-row">
         <label><input type="checkbox" id="loop-toggle" checked /> <span data-i18n="loop_label">Loop clip</span></label>
-        <span class="muted small" data-i18n="shortcuts">Shortcuts: Space = Play/Pause · 1/2/3 = A/B/X</span>
+        <span class="muted small"><span data-i18n="shortcuts">Shortcuts: Space = Play/Pause · 1/2/3 = A/B/X</span> · <span data-i18n="shortcuts2">Answer: 4 = X is A · 5 = X is B</span></span>
       </div>
 
       <hr />
