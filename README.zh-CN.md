@@ -2,46 +2,52 @@
 
 [English](README.md) | **简体中文** | [日本語](README.ja.md)
 
-面向标准 `libFLAC -8` 的确定性、零权重整数率失真（RDO）预处理器。  
-在保持 **100% 标准 `.flac` 原生解码兼容**的前提下，相对无标签 `libFLAC -8` 缩小立体声 16/24-bit 文件体积 **42%–78%**（22 首曲目 55 dB SNR 均值缩小 **67.3%**），支持整曲定码率或定 SNR 控制，CPU 吞吐中位数 **22.0× 实时**（`14.5–26.2×`）。
+面向标准 `libFLAC -8`（RFC 9639）的确定性、零权重整数率失真（RDO）预处理器，支持 Vulkan Compute / OpenCL GPU 混合加速。  
+在保持 **100% 标准 `.flac` 原生解码兼容**与完整元数据/封面搬运的前提下，相对无标签 `libFLAC -8` 缩小立体声 16/24-bit 文件体积 **42%–78%**（22 首曲目 55 dB SNR 均值缩小 **67.3%**）；`--snr 55` 吞吐达 **`29–38× RT`（CPU）** 与 **`67–82× RT`（Vulkan GPU）**。
 
-- **发行版下载（Win64 ZIP / Debian 12 `.deb`）**：https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.0.0
+- **发行版下载（Win64 ZIP / Debian 12 `.deb`）**：https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.0
 - **在线公开集 ABX 盲测（EBU SQAM）**：https://2080tismqz.github.io/FlatFLAC/
-- **设计笔记与神经负结果记录**：[docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
+- **CLI 与 GPU 规格书（`v1.1`）**：[docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **设计笔记与消融**：[docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
 ---
 
 ## 快速上手与 CLI 契约
 
-从 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.0.0) 获取预编译发行版：
-- **Windows x64**：解压 `flatflac-1.0.0-win64.zip` 直接运行 `flatflac.exe`（独立运行，无需 Python/GPU）。
-- **Debian 12 (amd64)**：`sudo apt install ./flatflac_1.0.0-1_amd64.deb`
+从 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.0) 获取预编译发行版：
+- **Windows x64**：解压 `flatflac-1.1.0-win64.zip` 直接运行 `flatflac.exe`（免安装，无需 Python 或 Vulkan SDK）。
+- **Debian 12 (amd64)**：`sudo apt install ./flatflac_1.1.0-1_amd64.deb`
 
 ```sh
-flatflac input.flac output.flac --bitrate 440
-flatflac input.wav  output.flac --snr 55
-flatflac input.flac output.flac --auto balanced --json
+# 单文件处理（自动搬运标签、ReplayGain、封面并重建合法 SEEKTABLE）
+flatflac input.flac -o output.flac --auto balanced
+
+# 目录递归批处理 + GPU 常驻上下文 + 并发与安全防呆
+flatflac music_in/ -o music_out/ --recursive -j 4 --auto balanced --skip-existing --keep-smaller
+
+# 挂接 FFmpeg 标准流管道（内部自动缓冲整轨至内存/临时文件再做全局 RDO）
+ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --max-bitrate 520 -o out.flac
 ```
 
 | 参数 | 含义与单位 | 范围 / 预设 | 回退与退出行为 |
 |---|---|---|---|
-| `--bitrate` | 整曲平均码率上限，十进制 kbps（含 FLAC 容器封装：`bytes <= round(kbps * 125 * frames / sr)`） | `> 0`（与 `--snr`/`--auto` 互斥） | 无损在预算内则优先无损；不可行时退出码 `3` 且不写文件 |
-| `--snr` | 整曲双声道全频 SNR 下限，单位 dB（基于最终解码流 `float64` 分块实算） | `> 0` | 在达标解中选最小文件；精确无损/静音上报 `exact=true, snr_db=null` |
-| `--auto` | 复用 `--snr` 控制器的标定预设 | `compact` (45 dB)、`balanced` (55 dB)、`quality` (65 dB) | 输出与等价 `--snr` 一致；自动无损回退 |
-| `--json` | 向 `stdout` 输出结构化 JSON 报告（人类日志走 `stderr`） | 开关（`--workers 1..4` 默认 `3`；可选 `--trace`） | 退出码：`0` 成功、`2` 参数/格式/路径错误、`3` 预算不可行、`4` I/O 或校验失败 |
+| `--auto` / `--snr` | 整曲全频 SNR 下限，单位 dB（解码流 `float64` 实算校验） | `compact` (45 dB)、`balanced` (55 dB)、`quality` (65 dB) 或自定义 `> 0`；可配 `--max-bitrate` 封顶 | 选最小达标文件；精确无损/静音上报 `exact=true, snr_db=null` |
+| `--bitrate` | 整曲平均码率上限，十进制 kbps（`bytes <= round(kbps * 125 * frames / sr)`） | `> 0`（与 `--snr`/`--auto` 互斥） | 无损在预算内优先无损；不可行退出 `3` 且不落盘 |
+| `--backend` | R-D 估算后端（`--device <idx>` 指定显卡） | `auto`（默认）、`cpu`、`vulkan`、`opencl` | `auto` 短曲 `< 30 s` 走 CPU，长曲/批量自动依次尝试 Vulkan → OpenCL → CPU |
+| 批处理与脚本 | `-r`、`-j N`、`--skip-existing`、`--keep-smaller`、`--in-place`、`--no-metadata`、`--force`、`--dry-run`、`--json` | `stdout` 仅输出音频（`-o -`）或 JSON/NDJSON；进度/日志走 `stderr` | 退出码：`0` 成功、`2` 参数/格式/防二次压缩拦截、`3` 预算/RDO 失败、`4` I/O 或信号中断、`5` 批量部分失败 |
 
-**输入输出边界（Contract）：** 仅接受非空双声道 16/24-bit、44.1/48 kHz 的 PCM WAV/FLAC（单声道、96 kHz、目标已存在或输入输出同路径均退出 `2`）。输出先写同目录临时文件，经 `flac -s -t` 校验通过后原子提交；无损已达标或数字静音自动无损回退。`v1.0.0` 暂不复制 Vorbis 标签、seek table 与封面图。
+**输入输出边界（Contract）：** 原生支持 44.1 / 48 kHz 的 16/24-bit 单声道/立体声 FLAC、WAV、AIFF（遇到 ALAC、WavPack、32-bit float、多声道或 96 kHz 直接退出 `2` 并在 `stderr` 打印可直接复制的 `ffmpeg` 管道转码命令）。永远先写 `<name>.flac.flatflac.tmp` 经 `flac -s -t` 校验后原子替换；捕获 `SIGINT`/`SIGTERM` 自动清理残留临时文件；默认完整搬运元数据/封面并写入 `ENCODER`（原值保留至 `ENCODER_ORIG`），检测到已处理标签或异常 `wasted_bits > 0` 时默认拦截二次压缩（需 `--force` 放行）。
 
 ---
 
-## 算法流程
+## 算法与 CPU/GPU 混合加速
 
-1. **整数格点量化（C + Rust，0 参数）**：将每 2,048 样本帧映射至 `2^s` 整数格点，逐帧在独立 L/R 与精确整数 Mid-Side 提升间离散切换（溢出时自动回退 L/R），不做心理声学噪声整形或因果反馈滤波。
-2. **真实 `libFLAC -8` 字节计价**：使用标准 `libFLAC -8` 实测候选帧字节数，并在多次预算探测间按 `(frame_index, shift)` 缓存复用帧包。
-3. **整曲拉格朗日分配（α = 0.8）**：在整曲维度求解统一率失真预算，将安静简单段落省下的字节分配给高密度复杂段落。
-4. **近无损低移位补救**：当宽动态音频（如独奏钢琴）导致候选窗口在零移位端退化时，追加一次低移位（`k = 2`）探测，仅在总字节不超限且全局 MSE 与 P01 尾段 SNR 均改善时采纳。
+1. **整数格点量化（C + Rust，0 参数）**：每 2,048 样本帧映射至 `2^s` 整数格点，在独立 L/R 与精确整数 Mid-Side 间逐帧切换（溢出自动回退 L/R），无心理声学噪声整形。
+2. **R-D 查表估算（CPU 或 Vulkan / OpenCL GPU）**：
+   - `--backend cpu`：跨轮 `(frame_idx, k)` 帧包缓存 + Rust 毫秒级割线定界 + 内存直接 λ 二分求解（`--snr 55` 仅需约 9 遍 `libFLAC -8`，跨平台 `max_abs_diff = 0` 确定性复现）。
+   - `--backend vulkan` / `opencl`：GPU 单次调度并行算出全部 `(frame, k)` 的精确 64 位整数 MSE（与 Rust 核误差 `0.000e+00`，零 FP64）与 FP32 LPC-12 + 8 分区 FLAC Rice 比特估算；CPU 2 毫秒内完成全局 RDO，最终仅跑 **1 遍** 真实 `libFLAC -8` 写盘。
+3. **整曲拉格朗日分配（α = 0.8）** + **近无损低移位补救**（`k = 2`，专治宽动态独奏钢琴边界退化）。
 
-*（Mid-Side 与 α 消融、FSLAC 对比以及三代神经网络被淘汰的完整实证见 [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)。）*
+*（详见 [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) 与 [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)。）*
 
 ---
 
@@ -72,23 +78,24 @@ flatflac input.flac output.flac --auto balanced --json
   <img src="docs/assets/allocation.png" alt="整曲预算分配与 5.46 秒分块预算对比" width="86%" />
 </p>
 
-### 3. 22 首私有曲库 CLI 汇总（相对无标签 `libFLAC -8`）
-使用独立 `flatflac.exe`（`v1.0.0`）实测 22 首私有原曲（临时编码文件读数后立即删除，本仓库不含任何私有音频；完整 22 首明细见 [benchmarks/private_benchmark.csv](benchmarks/private_benchmark.csv)）：
-- **`--bitrate 440`**：`22/22` 通过 `flac -t`，新增满幅削波 `0`，吞吐中位数 **22.0× 实时**（`14.5–26.2×`，CPU）。
-- **`--auto balanced` (55 dB)**：`22/22` 落在 `55.00–55.08 dB`，均值 **459.3 kbps** vs. 无标签 `libFLAC -8`（block 4096）均值 **1,403.6 kbps** —— 均值缩小 **67.3%**（中位 **70.8%**，单曲区间 **42.3%–78.4%**）。
+### 3. 吞吐与私有曲库实测（`--snr 55`，CPU vs. Quadro P2000 Vulkan GPU）
+4 首完整曲目（共 23 分钟，16/24-bit）实测：
 
-| 代表曲目（私有音频不入库） | 规格 | 无标签 `FLAC -8` | `--bitrate 440` SNR（速度） | `--auto balanced` (55 dB) |
-|---|---|---:|---:|---:|
-| Maurizio Pollini — 贝多芬《悲怆》第一乐章（钢琴） | 16b / 44.1k | 461.1 kbps | **75.25 dB** (24.1×, rescue) | **266.1 kbps** (−42.3%, 55.00 dB) |
-| YOASOBI — 群青（流行） | 24b / 48k | 1,859.3 kbps | 47.38 dB (18.7×) | **539.3 kbps** (−71.0%, 55.02 dB) |
-| sasakure.UK — the EmpErroR（高密度 EDM） | 24b / 48k | 1,884.8 kbps | 41.65 dB (22.2×) | **630.4 kbps** (−66.6%, 55.00 dB) |
+| 曲目（`--snr 55`，私有音频不入库） | 规格 | 无标签 `FLAC -8` | v1.0 CPU | v1.1 CPU（码率） | **v1.1 Vulkan GPU**（码率、SNR） |
+|---|---|---:|---:|---:|---:|
+| 贝多芬《悲怆》第一乐章（钢琴） | 16b / 44.1k | 461.1 kbps | 4.0× RT | 29.5× RT (`266.1k`) | **81.8× RT** (`271.5k`, `55.000 dB`) |
+| RADWIMPS — 正解 (18FES ver.) | 16b / 44.1k | 821.1 kbps | 4.9× RT | 35.7× RT (`401.3k`) | **79.2× RT** (`403.3k`, `55.000 dB`) |
+| tayori — 方舟 | 24b / 48k | 1,799.2 kbps | 4.0× RT | 31.1× RT (`511.1k`) | **66.7× RT** (`513.5k`, `55.002 dB`) |
+| 古川本舗 & 25時 — 君の夜をくれ | 16b / 44.1k | 881.4 kbps | 4.7× RT | 37.8× RT (`439.0k`) | **79.4× RT** (`441.3k`, `55.000 dB`) |
+
+22 首完整私有曲库明细表（均值 **459.3 kbps** vs. 无标签 `libFLAC -8` **1,403.6 kbps**，均值缩小 **67.3%**，区间 **42.3%–78.4%**，`22/22` 通过 `flac -t`，`0` 新增削波；仓库不含私有音频）：[benchmarks/private_benchmark.csv](benchmarks/private_benchmark.csv)。
 
 ---
 
 ## 公开集 ABX 盲测
 
 基于 6 组公开 **EBU SQAM** 音频的静态浏览器 ABX 测试站（Web Audio 原生解码标准 FLAC，无爆音切轨）：**https://2080tismqz.github.io/FlatFLAC/**  
-分开记录辨别率（`X = A/B` 与二项检验 *p* 值）和听感偏好；提交时生成带 `abx-result` 标签的 GitHub Issue，由 GitHub Actions 自动校验并汇总至页面统计表。
+分开记录辨别率（`X = A/B` 与二项检验 *p* 值）和听感偏好；提交时生成预填 GitHub Issue，由 GitHub Actions 自动校验并汇总至页面统计表。
 
 ---
 
@@ -96,19 +103,19 @@ flatflac input.flac output.flac --auto balanced --json
 
 - **适用定位**：面向 400–600 kbps、要求标准 FLAC 生态兼容的便携/归档场景；若不需 FLAC 兼容且目标是 128–256 kbps 极小流媒体，请使用 Opus。
 - **依赖 FLAC 码流特性（不适配 ALAC）**：收益依赖 FLAC 原生逐子帧 `wasted_bits` 右移机制；标准 ALAC 缺少该字段，直接做 `2^s` 格点量化反而增大 ALAC 体积（见 [ALAC 码流边界与实测](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)）。
-- **格式与元数据（`v1.0.0`）**：仅支持 44.1/48 kHz 立体声 16/24-bit WAV/FLAC；标签与封面需另行通过 `metaflac` 回填。
+- **采样率范围（`v1.1.0`）**：原生支持 44.1/48 kHz 单/双声道 16/24-bit WAV/FLAC/AIFF（96 kHz 留在研究分支）。
 
 ---
 
 ## 从源码构建与开源协议
 
 ```sh
-# Windows x64 便携包（需 Python 3.12、Rust 工具链、ziglang、libFLAC.dll、flac.exe）
+# Windows x64 便携包（需 Python 3.12、Rust、ziglang、libFLAC.dll、flac.exe；无需 Vulkan SDK）
 python cli/windows.py
 
-# Debian 12 amd64 .deb 包（需 gcc、rustc、python3、libflac12、flac）
+# Debian 12 amd64 .deb 包（需 gcc、rustc、python3、libflac12、flac；无需 Vulkan SDK）
 sh cli/debian.sh
 ```
 
-Windows（`libFLAC 1.5.0`）与 Debian（`libflac12 1.4.2`）交叉解码 PCM 逐样本一致（`max_abs_diff = 0`）。  
+`--backend cpu` 下 Windows（`libFLAC 1.5.0`）与 Debian（`libflac12 1.4.2`）交叉解码 PCM 逐样本一致（`max_abs_diff = 0`）。  
 源码基于 [Apache License 2.0](LICENSE) 开源；公开 ABX 音频来自 EBU SQAM 测试素材。

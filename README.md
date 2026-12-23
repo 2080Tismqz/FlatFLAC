@@ -2,46 +2,52 @@
 
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-Deterministic, zero-weight integer RDO preprocessor for standard `libFLAC -8`.  
-Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -8` (mean **67.3%** across 22 tracks at 55 dB SNR) with **100% standard `.flac` playback**, whole-track bitrate or SNR control, and median **22.0× RT** (`14.5–26.2×`) CPU throughput.
+Deterministic, zero-weight integer RDO preprocessor for standard `libFLAC -8` (RFC 9639) with optional Vulkan Compute & OpenCL GPU acceleration.  
+Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -8` (mean **67.3%** across 22 tracks at 55 dB SNR) with **100% standard `.flac` playback**, full metadata/cover-art preservation, whole-track bitrate/SNR control, **`29–38× RT`** CPU throughput, and **`67–82× RT`** Vulkan GPU hybrid throughput.
 
-- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.0.0
+- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.0
 - **Live Open ABX Test (EBU SQAM)**: https://2080tismqz.github.io/FlatFLAC/
-- **Design Notes & Negative Neural Results**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
+- **CLI & GPU Spec (`v1.1`)**: [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **Design Notes & Ablations**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
 ---
 
 ## Quick Start & CLI Contract
 
-Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.0.0):
-- **Windows x64**: extract `flatflac-1.0.0-win64.zip` and run `flatflac.exe` (self-contained; no Python/GPU).
-- **Debian 12 (amd64)**: `sudo apt install ./flatflac_1.0.0-1_amd64.deb`
+Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.0):
+- **Windows x64**: extract `flatflac-1.1.0-win64.zip` and run `flatflac.exe` (self-contained; no Python or Vulkan SDK required).
+- **Debian 12 (amd64)**: `sudo apt install ./flatflac_1.1.0-1_amd64.deb`
 
 ```sh
-flatflac input.flac output.flac --bitrate 440
-flatflac input.wav  output.flac --snr 55
-flatflac input.flac output.flac --auto balanced --json
+# Single file (preserves tags, ReplayGain, cover art, rebuilt SEEKTABLE)
+flatflac input.flac -o output.flac --auto balanced
+
+# Directory batch with GPU acceleration & safety switches
+flatflac music_in/ -o music_out/ --recursive -j 4 --auto balanced --skip-existing --keep-smaller
+
+# Pipe from FFmpeg (buffers full track in RAM / temp file for whole-track RDO)
+ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --max-bitrate 520 -o out.flac
 ```
 
 | Flag | Meaning & Unit | Range / Presets | Fallback & Exit Behavior |
 |---|---|---|---|
-| `--bitrate` | Whole-file average ceiling in decimal kbps (includes FLAC container framing: `bytes <= round(kbps * 125 * frames / sr)`) | `> 0` (mutually exclusive with `--snr`/`--auto`) | Prefers lossless if within budget; exits `3` without writing a file if infeasible |
-| `--snr` | Whole-track stereo full-band SNR floor in dB (`10 log10(sum(x^2) / sum((x-y)^2))`, `float64` verified on decoded stream) | `> 0` | Selects smallest valid file; exact lossless/silence reports `exact=true, snr_db=null` |
-| `--auto` | Calibrated SNR-floor presets reusing `--snr` controller | `compact` (45 dB), `balanced` (55 dB), `quality` (65 dB) | Identical output to equivalent `--snr`; lossless auto-fallback |
-| `--json` | Emit structured JSON metrics to `stdout` (human status logs go to `stderr`) | boolean (`--workers 1..4`, default `3`; optional `--trace`) | Exit codes: `0` ok, `2` bad args/format/path, `3` infeasible budget, `4` I/O or verify failure |
+| `--auto` / `--snr` | Whole-track full-band SNR floor in dB (`float64` decode-verified) | `compact` (45 dB), `balanced` (55 dB), `quality` (65 dB), or custom `> 0`; optional `--max-bitrate <kbps>` cap | Selects smallest valid file; lossless/silence reports `exact=true, snr_db=null` |
+| `--bitrate` | Whole-file average ceiling in decimal kbps (`bytes <= round(kbps * 125 * frames / sr)`) | `> 0` (mutually exclusive with `--snr`/`--auto`) | Prefers lossless if within budget; exits `3` without writing if infeasible |
+| `--backend` | R-D table estimator backend (`--device <idx>` selects GPU) | `auto` (default), `cpu`, `vulkan`, `opencl` | `auto` uses CPU for clips `< 30 s`, Vulkan → OpenCL → CPU for longer tracks / batch runs |
+| Batch & Scripting | `-r`, `-j N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--force`, `--dry-run`, `--json` | `stdout` emits only audio (`-o -`) or JSON/NDJSON; logs go to `stderr` | Exit codes: `0` ok, `2` bad args/format/recompression guard, `3` infeasible/RDO fail, `4` I/O or signal, `5` partial batch |
 
-**I/O Contract:** Accepts non-empty stereo 16-bit or 24-bit PCM WAV/FLAC at 44.1 or 48 kHz only (mono, 96 kHz, existing output, or same input/output path exits `2`). Output is written to a same-directory temp file, verified with `flac -s -t`, and committed atomically. Lossless inputs already within budget and digital silence fall back to bit-exact lossless automatically. `v1.0.0` does not copy Vorbis tags, seek tables, or cover art.
+**I/O Contract:** Natively supports 16/24-bit mono/stereo FLAC, WAV, and AIFF at 44.1 / 48 kHz (unsupported formats such as ALAC, WavPack, 32-bit float, >2ch, or 96 kHz exit `2` with a ready-to-copy `ffmpeg` pipe command). Writes atomically via `<name>.flac.flatflac.tmp`, verifies via `flac -s -t` by default (`--verify`), cleans temp files on `SIGINT`/`SIGTERM`, copies FLAC metadata/cover art while writing `ENCODER` / `ENCODER_ORIG`, and blocks accidental recompression of prior FlatFLAC/lossyWAV files unless `--force` is passed.
 
 ---
 
-## Method
+## Method & Hybrid GPU Acceleration
 
-1. **Integer Lattice Quantization (C + Rust, 0 parameters)**: Maps each 2,048-sample stereo frame onto a power-of-two (`2^s`) integer lattice, switching per frame between independent L/R and exact integer Mid-Side lifting (with overflow fallback to L/R). No psychoacoustic noise shaping or feedback filtering.
-2. **Real `libFLAC -8` Metering**: Encodes candidate frames with standard `libFLAC -8` and caches `(frame_index, shift)` packets across rate/SNR probes.
-3. **Whole-Track Lagrangian Allocation (α = 0.8)**: Solves a single file-wide rate–distortion budget across all frames, shifting bytes from quiet/simple passages to dense passages.
-4. **Near-Lossless Low-Shift Rescue**: Runs one extra low-shift pass (`k = 2`) when candidate windows degenerate on wide-dynamic audio (e.g., solo piano), accepting it only if total bytes stay within budget and both global MSE and P01 tail SNR improve.
+1. **Integer Lattice Quantization (C + Rust, 0 parameters)**: Maps each 2,048-sample frame onto a power-of-two (`2^s`) integer lattice, switching per frame between independent L/R and exact integer Mid-Side lifting (with overflow fallback to L/R). No psychoacoustic noise shaping.
+2. **R-D Table Estimation (CPU or Vulkan/OpenCL GPU)**:
+   - `--backend cpu`: Cross-probe `(frame_idx, k)` packet cache + Rust-only MSE secant calibration + direct-λ in-memory SNR solver (`~9` real `libFLAC -8` passes; bit-exact cross-platform reproducibility `max_abs_diff = 0`).
+   - `--backend vulkan` / `opencl`: 1 GPU dispatch computes exact 64-bit integer MSE (`0.000e+00` drift vs. Rust, zero FP64) and FP32 LPC-12 + 8-partition FLAC Rice bit estimates across all `(frame, k)` candidates; CPU solves global RDO in `< 2 ms` and runs **only 1** real `libFLAC -8` pass.
+3. **Whole-Track Lagrangian Allocation (α = 0.8)** + **Near-Lossless Low-Shift Rescue** (`k = 2`) for wide-dynamic solo piano.
 
-*(See [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md) for Mid-Side / α ablations, FSLAC comparison, and the 3 discontinued neural network iterations.)*
+*(See [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) and [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md) for ablations, FSLAC comparison, ALAC boundary tests, and discontinued neural iterations.)*
 
 ---
 
@@ -72,23 +78,24 @@ On a 24-bit/48 kHz vocal track at 440 kbps, whole-track allocation gains **+8.83
   <img src="docs/assets/allocation.png" alt="Whole-track vs chunk-budgeted rate and SNR profile" width="86%" />
 </p>
 
-### 3. Private-Library CLI Summary (22 Full Tracks, Untagged `libFLAC -8` Baseline)
-Standalone `flatflac.exe` (`v1.0.0`) across 22 private recordings (temporary encoded audio deleted after scoring; no private audio in this repo; full table in [benchmarks/private_benchmark.csv](benchmarks/private_benchmark.csv)):
-- **`--bitrate 440`**: `22/22` passed `flac -t`, `0` new full-scale clips, median **22.0× RT** (`14.5–26.2×`, CPU).
-- **`--auto balanced` (55 dB)**: `22/22` landed in `55.00–55.08 dB`, mean **459.3 kbps** vs. **1,403.6 kbps** untagged `libFLAC -8` (block 4096) — mean **67.3%** reduction (median **70.8%**, range **42.3%–78.4%**).
+### 3. Throughput & Private-Library Summary (`--snr 55`, CPU vs. Vulkan GPU on Quadro P2000)
+Across 4 full-length tracks (23 min total, 16/24-bit):
 
-| Representative Track (Private Audio Excluded) | Spec | Untagged `FLAC -8` | `--bitrate 440` SNR (Speed) | `--auto balanced` (55 dB) |
-|---|---|---:|---:|---:|
-| Maurizio Pollini — Beethoven *Pathétique* Mvt. 1 (Piano) | 16b / 44.1k | 461.1 kbps | **75.25 dB** (24.1×, rescue) | **266.1 kbps** (−42.3%, 55.00 dB) |
-| YOASOBI — 群青 (Pop) | 24b / 48k | 1,859.3 kbps | 47.38 dB (18.7×) | **539.3 kbps** (−71.0%, 55.02 dB) |
-| sasakure.UK — the EmpErroR (Dense EDM) | 24b / 48k | 1,884.8 kbps | 41.65 dB (22.2×) | **630.4 kbps** (−66.6%, 55.00 dB) |
+| Track (`--snr 55`, Private Audio Excluded) | Spec | Untagged `FLAC -8` | v1.0 CPU | v1.1 CPU (`kbps`) | **v1.1 Vulkan GPU** (`kbps`, SNR) |
+|---|---|---:|---:|---:|---:|
+| Beethoven *Pathétique* Mvt. 1 (Piano) | 16b / 44.1k | 461.1 kbps | 4.0× RT | 29.5× RT (`266.1k`) | **81.8× RT** (`271.5k`, `55.000 dB`) |
+| RADWIMPS — 正解 (18FES ver.) | 16b / 44.1k | 821.1 kbps | 4.9× RT | 35.7× RT (`401.3k`) | **79.2× RT** (`403.3k`, `55.000 dB`) |
+| tayori — 方舟 | 24b / 48k | 1,799.2 kbps | 4.0× RT | 31.1× RT (`511.1k`) | **66.7× RT** (`513.5k`, `55.002 dB`) |
+| 古川本舗 & 25時 — 君の夜をくれ | 16b / 44.1k | 881.4 kbps | 4.7× RT | 37.8× RT (`439.0k`) | **79.4× RT** (`441.3k`, `55.000 dB`) |
+
+Full 22-track private CLI benchmark (mean **459.3 kbps** vs. **1,403.6 kbps** untagged `libFLAC -8` = **−67.3%**, range **42.3%–78.4%**, `22/22` `flac -t` pass, `0` new clips; no private audio in repo): [benchmarks/private_benchmark.csv](benchmarks/private_benchmark.csv).
 
 ---
 
 ## Open ABX Listening Test
 
 Browser-based blind ABX test on 6 open **EBU SQAM** clips (native Web Audio FLAC decoding, click-free A/B/X switching): **https://2080tismqz.github.io/FlatFLAC/**  
-Records discrimination (`X = A/B`, binomial *p*-value) and preference separately; submitting opens a pre-filled `abx-result` GitHub Issue automatically validated and aggregated by GitHub Actions.
+Records discrimination (`X = A/B`, binomial *p*-value) and preference separately; submitting opens a pre-filled GitHub Issue automatically validated and aggregated by GitHub Actions.
 
 ---
 
@@ -96,19 +103,19 @@ Records discrimination (`X = A/B`, binomial *p*-value) and preference separately
 
 - **Scope**: Built for 400–600 kbps archival/portable audio inside standard FLAC; not a replacement for Opus at 128–256 kbps where FLAC playback compatibility is unnecessary.
 - **FLAC-specific (no ALAC port)**: Relies on FLAC's native per-subframe `wasted_bits` bit-shift; standard ALAC lacks this field, so `2^s` lattice quantization increases ALAC file size ([ALAC empirical analysis](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)).
-- **Format & Metadata (`v1.0.0`)**: Stereo 16/24-bit at 44.1/48 kHz WAV/FLAC only; copy Vorbis tags/artwork separately with `metaflac`.
+- **Sample rates (`v1.1.0`)**: 44.1 and 48 kHz mono/stereo 16/24-bit WAV/FLAC/AIFF natively (96 kHz remains in the research branch).
 
 ---
 
 ## Build from Source & License
 
 ```sh
-# Windows x64 portable bundle (requires Python 3.12, Rust toolchain, ziglang, libFLAC.dll, flac.exe)
+# Windows x64 portable bundle (requires Python 3.12, Rust, ziglang, libFLAC.dll, flac.exe; no Vulkan SDK)
 python cli/windows.py
 
-# Debian 12 amd64 .deb package (requires gcc, rustc, python3, libflac12, flac)
+# Debian 12 amd64 .deb package (requires gcc, rustc, python3, libflac12, flac; no Vulkan SDK)
 sh cli/debian.sh
 ```
 
-Cross-platform Windows (`libFLAC 1.5.0`) ↔ Debian (`libflac12 1.4.2`) decoded PCM parity verified (`max_abs_diff = 0`).  
+`--backend cpu` cross-platform Windows (`libFLAC 1.5.0`) ↔ Debian (`libflac12 1.4.2`) decoded PCM parity verified (`max_abs_diff = 0`).  
 Licensed under the [Apache License 2.0](LICENSE). Open ABX audio clips are sourced from EBU SQAM test material.

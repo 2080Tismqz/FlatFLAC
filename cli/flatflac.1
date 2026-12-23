@@ -1,51 +1,40 @@
-.TH FLATFLAC 1 "2026-12-22" "FlatFLAC 1.0.0" "User Commands"
+.TH FLATFLAC 1 "2026-12-23" "FlatFLAC 1.1.0" "User Commands"
 .SH NAME
-flatflac \- Whole-track rate or SNR control for quantized PCM in standard FLAC streams
+flatflac \- deterministic CPU and Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC
 .SH SYNOPSIS
 .B flatflac
-.I input
-.I output.flac
+.I input|dir|-
+[\fB\-o\fR \fIoutput.flac|dir|-\fR]
 (\fB\-\-bitrate\fR \fIkbps\fR | \fB\-\-snr\fR \fIdB\fR | \fB\-\-auto\fR \fBcompact\fR|\fBbalanced\fR|\fBquality\fR)
-[\fB\-\-workers\fR \fI1..4\fR]
-[\fB\-\-json\fR]
-[\fB\-\-trace\fR]
+[\fB\-\-max\-bitrate\fR \fIkbps\fR]
+[\fB\-\-backend\fR \fBauto\fR|\fBcpu\fR|\fBvulkan\fR|\fBopencl\fR]
+[\fB\-r\fR] [\fB\-j\fR \fIN\fR] [\fB\-\-json\fR]
 .SH DESCRIPTION
 .B flatflac
-applies flat integer-lattice lossy PCM preprocessing (L/R and exact integer Mid-Side candidates on 2,048-sample frames) and packages the result as a standard level-8 FLAC file playable on any compliant FLAC decoder.
+quantizes 2,048-sample frames onto a power-of-two integer lattice (independent L/R and exact integer Mid-Side lifting) with whole-track Lagrangian rate-distortion optimization, producing 100% standard RFC 9639 FLAC files playable on any compliant decoder.
 .PP
-Supported inputs are non-empty stereo 16-bit or 24-bit signed PCM WAV or FLAC files at 44100 Hz or 48000 Hz. Source metadata tags, pictures, and seek tables are omitted in v1.0.0.
+Supported inputs are 16-bit or 24-bit mono/stereo PCM FLAC, WAV, or AIFF at 44.1 kHz or 48 kHz. By default, FLAC metadata blocks (Vorbis comments, ReplayGain, cover art, CUESHEET, APPLICATION) are preserved, a fresh SEEKTABLE is rebuilt, and prior FlatFLAC/lossyWAV files are guarded against accidental recompression.
 .SH OPTIONS
 .TP
 .BI \-\-bitrate " kbps"
-Whole-file average bitrate ceiling in decimal kbps (\fIbytes <= round(kbps * 125 * frames / sample_rate)\fR). Lossless encoding is preferred when it fits within budget. Exits with status 3 without creating an output file if infeasible.
+Whole-file average bitrate ceiling in decimal kbps.
 .TP
 .BI \-\-snr " dB"
-Whole-track stereo full-band SNR floor in dB, verified by decoding the final FLAC stream. Exact lossless output (including silence) reports \fIexact=true\fR and \fIsnr_db=null\fR.
+Minimum whole-track full-band SNR in dB, verified on the decoded FLAC stream.
 .TP
 .BI \-\-auto " preset"
-Selects a calibrated SNR floor: \fBcompact\fR (45 dB), \fBbalanced\fR (55 dB), or \fBquality\fR (65 dB).
+Calibrated SNR floor: \fBcompact\fR (45 dB), \fBbalanced\fR (55 dB), or \fBquality\fR (65 dB).
 .TP
-.BI \-\-workers " N"
-Number of parallel libFLAC metering workers (1 to 4, default 3).
+.BI \-\-max\-bitrate " kbps"
+Upper bitrate cap combined with \fB\-\-snr\fR or \fB\-\-auto\fR.
 .TP
-.B \-\-json
-Emit structured JSON report on standard output. Status logs are written to standard error.
+.BI \-\-backend " auto|cpu|vulkan|opencl"
+R-D estimation backend (default \fBauto\fR; use \fBcpu\fR for bit-exact cross-platform reproducibility).
 .TP
-.B \-\-trace
-Include search trial budgets and scores in JSON output.
+.BI \-r ", " \-\-recursive ", " \-j " N"
+Directory batch processing with N parallel file jobs, plus \fB\-\-skip\-existing\fR, \fB\-\-keep\-smaller\fR, and \fB\-\-in\-place\fR.
 .TP
-.B \-\-version
-Print version information and exit.
+.B \-\-no\-metadata ", " \-\-no\-encoder\-tag ", " \-\-force ", " \-\-dry\-run ", " \-\-json
+Metadata, guard override, dry-run inspection, and JSON/NDJSON scripting switches.
 .SH EXIT STATUS
-.TP
-.B 0
-Encoding and \fBflac \-t\fR verification succeeded.
-.TP
-.B 2
-Invalid arguments, unsupported input format, or invalid/existing output path.
-.TP
-.B 3
-Requested bitrate budget infeasible; no output file written.
-.TP
-.B 4
-I/O, encoding, or verification failure.
+\fB0\fR success; \fB2\fR invalid arguments, unsupported format, or recompression guard; \fB3\fR infeasible budget or RDO failure; \fB4\fR I/O or signal interruption; \fB5\fR partial batch failure.

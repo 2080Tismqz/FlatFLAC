@@ -22,8 +22,9 @@ def setup():
 def packets(pcm,fs,b,profile,block=2048):
     if block not in (512,1024,2048,4096,4608):
         raise ValueError('Invalid block size')
-    if not (pcm.dtype==np.int32 and pcm.flags.c_contiguous and pcm.ndim==2 and pcm.shape[1]==2 and 0<len(pcm)<2**30 and fs in (44100,48000,96000) and b in (16,24)):
-        raise ValueError('Expected interleaved stereo PCM')
+    if not (pcm.dtype==np.int32 and pcm.flags.c_contiguous and pcm.ndim==2 and pcm.shape[1] in (1,2) and 0<len(pcm)<2**30 and fs in (44100,48000,96000) and b in (16,24)):
+        raise ValueError('Expected interleaved mono or stereo PCM')
+    ch=pcm.shape[1]
     lib=setup()
     chunks=[]
     header=[]
@@ -35,7 +36,7 @@ def packets(pcm,fs,b,profile,block=2048):
     enc=lib.new()
     if not enc: raise MemoryError
     try:
-        for k,v in [('compression_level',level),('channels',2),('bits_per_sample',b),('sample_rate',fs),('blocksize',block),('max_lpc_order',order),('do_exhaustive_model_search',exhaust),('apodization',window)]:
+        for k,v in [('compression_level',level),('channels',ch),('bits_per_sample',b),('sample_rate',fs),('blocksize',block),('max_lpc_order',order),('do_exhaustive_model_search',exhaust),('apodization',window)]:
             if v is not None and not getattr(lib,'set_'+k)(enc,v):
                 raise ValueError(k)
         if lib.init_stream(enc,write,None,None,None,None)!=0:raise RuntimeError('init failed')
