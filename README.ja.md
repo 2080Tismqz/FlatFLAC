@@ -3,9 +3,9 @@
 [English](README.md) | [简体中文](README.zh-CN.md) | **日本語**
 
 標準 `libFLAC -8`（RFC 9639）向けの決定論的・ゼロパラメータ整数 RDO プリプロセッサ（Vulkan Compute / OpenCL GPU ハイブリッド加速対応）。  
-**100% 標準 `.flac` 再生互換**と完全なメタデータ/ジャケット保持を保ったまま、無タグ `libFLAC -8` 比で容量を **42%–78%** 削減（22 曲 55 dB SNR 平均 **67.3%** 削減）。`--snr 55` で **`29–38× RT`（CPU）**、**`44–56× RT`（Vulkan GPU 精密モード、CPU 比ビットレート差 `0.00%–0.04%`；`--no-gpu-refine` で `67–82× RT`）** を達成します。
+**100% 標準 `.flac` 再生互換**と完全なメタデータ/ジャケット保持を保ったまま、無タグ `libFLAC -8`（`block 4096`；FlatFLAC は `block 2048`）比で容量を **42%–78%** 削減（22 曲 55 dB SNR 平均 **67.3%** 削減）。`--snr 55` で **`29–38× RT`（CPU）**、**`44–56× RT`（Vulkan GPU 精密モード、CPU 比ビットレート差 `0.00%–0.04%`；`--no-gpu-refine` で `67–82× RT`）** を達成します。
 
-- **リリース（Win64 ZIP / Debian 12 `.deb`）**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.1
+- **リリース（Win64 ZIP / Debian 12 `.deb`）**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.2
 - **公開 ABX テスト（EBU SQAM）**: https://2080tismqz.github.io/FlatFLAC/
 - **CLI & GPU 仕様 (`v1.1`)**: [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **設計ノート**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
@@ -13,9 +13,9 @@
 
 ## クイックスタート & CLI 仕様
 
-[Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.1) からビルド済みバイナリを入手できます：
-- **Windows x64**：`flatflac-1.1.1-win64.zip` を展開し `flatflac.exe` を実行（Python・Vulkan SDK 不要）。
-- **Debian 12 (amd64)**：`sudo apt install ./flatflac_1.1.1-1_amd64.deb`
+[Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.2) からビルド済みバイナリを入手できます：
+- **Windows x64**：`flatflac-1.1.2-win64.zip` を展開し `flatflac.exe` を実行（Python・Vulkan SDK 不要）。
+- **Debian 12 (amd64)**：`sudo apt install ./flatflac_1.1.2-1_amd64.deb`（`libvulkan1` は `Suggests:` 指定で必須ではありません）
 
 ```sh
 # 単一ファイル（タグ・ReplayGain・ジャケット・SEEKTABLE を自動保持）
@@ -32,10 +32,10 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 |---|---|---|---|
 | `--auto` / `--snr` | 曲全体の全帯域 SNR 下限、dB（デコード後 `float64` 検証） | `compact` (45 dB) / `balanced` (55 dB) / `quality` (65 dB) / 任意 `> 0`、`--max-bitrate` 上限併用可 | 最小ファイル選択；完全無損失・無音は `exact=true, snr_db=null` |
 | `--bitrate` | 曲全体の平均ビットレート上限、10 進 kbps | `> 0`（`--snr`/`--auto` と排他） | 無損失優先；不可能時は未出力で終了コード `3` |
-| `--backend` | R-D 推定バックエンド（`--device <idx>`, `--no-gpu-refine`） | `auto`（既定）, `cpu`, `vulkan`, `opencl` | `auto` は `< 30 s` で CPU、長尺/一括で Vulkan → OpenCL → CPU；GPU は既定で `--gpu-refine` 有効 |
+| `--backend` | R-D 推定バックエンド（`--device <idx>`, `--no-gpu-refine`） | `auto`（既定）, `cpu`, `vulkan`, `opencl` | `auto` は `< 30 s` で CPU、長尺/一括で Vulkan → OpenCL → CPU；GPU は既定で `--gpu-refine` 有効、`--no-gpu-refine` 検証失敗時は `--gpu-refine` → `--backend cpu` へ自動フォールバック |
 | 一括・安全 | `-r`, `-j N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--force`, `--dry-run`, `--json` | `stdout` は音声（`-o -`）または JSON/NDJSON のみ | `0` 成功、`2` 引数/形式/再圧縮ガード、`3` 予算不可、`4` I/O・中断、`5` 一括部分失敗 |
 
-**入出力仕様：** 44.1 / 48 kHz の 16/24-bit モノラル・ステレオ FLAC/WAV/AIFF に対応（非対応形式は終了コード `2` と `ffmpeg` パイプ例を表示）。`<name>.flac.flatflac.tmp` へ原子書き込みし `flac -s -t` で検証、既処理ファイル（タグまたは `wasted_bits > 0`）の再圧縮を自動防止（`--force` で解除）。
+**入出力仕様：** 44.1 / 48 kHz の 16/24-bit モノラル・ステレオ FLAC/WAV/AIFF に対応（非対応形式は終了コード `2` と `ffmpeg` パイプ例を表示）。`<name>.flac.flatflac.tmp` へ原子書き込みし `flac -s -t` で検証、既処理ファイル（タグ一致またはフレーム間で変動する `wasted_bits > 0`；16-in-24 等の定数パディング無損失音源は誤検知しません）の再圧縮を自動防止（`--force` で解除）。
 
 ---
 
@@ -70,22 +70,22 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 
 ### 2. 速度実測（`--snr 55`、CPU vs. Quadro P2000 Vulkan GPU）
 
-| 曲目（`--snr 55`、音源非同梱） | 仕様 | 無タグ `FLAC -8` | v1.0 CPU | v1.1 CPU | **v1.1.1 Vulkan 精密モード** |
+| 曲目（`--snr 55`、音源非同梱） | 仕様 | 無タグ `FLAC -8` (`block 4096`) | v1.0 CPU | v1.1.1 CPU | **v1.1.1 Vulkan 精密モード** |
 |---|---|---:|---:|---:|---:|
 | ベートーヴェン《悲愴》第 1 楽章 | 16b / 44.1k | 461.1 kbps | 4.0× RT | 29.5× RT (`266.1k`) | **56.0× RT** (`266.2k`, **`+0.04%`**) |
 | RADWIMPS — 正解 (18FES ver.) | 16b / 44.1k | 821.1 kbps | 4.9× RT | 35.7× RT (`401.3k`) | **52.2× RT** (`401.3k`, **`0.00%`**) |
 | tayori — 方舟 | 24b / 48k | 1,799.2 kbps | 4.0× RT | 31.1× RT (`511.1k`) | **43.9× RT** (`511.1k`, **`0.00%`**) |
 | 古川本舗 & 25時 — 君の夜をくれ | 16b / 44.1k | 881.4 kbps | 4.7× RT | 37.8× RT (`439.0k`) | **54.7× RT** (`439.0k`, **`0.00%`**) |
 
-*（全 4 曲 `55.000–55.001 dB`・`flac -t` 合格、OpenCL も同一ビットレート。`--no-gpu-refine` 時は **`66.7–81.8× RT`** / `+0.47%–+2.00%`。）*
+*（比較基準は `FlatFLAC (block 2048)` 対 無タグ `libFLAC -8 (block 4096)`。全 4 曲 `55.000–55.001 dB`・`flac -t` 合格、OpenCL も同一ビットレート。`--no-gpu-refine` 時は **`66.7–81.8× RT`** / `+0.47%–+2.05%`、デコード後 SNR 検証未達時は `--gpu-refine` → `--backend cpu` へ自動フォールバック。）*
 
-全 22 曲サマリー（平均 **459.3 kbps** vs. **1,403.6 kbps** = **−67.3%**、曲別 **42.3%–78.4%**）：[benchmarks/private_benchmark.csv](benchmarks/private_benchmark.csv)。
+全 22 曲サマリー（平均 **459.3 kbps** vs. 無タグ `libFLAC -8 (block 4096)` **1,403.6 kbps** = **−67.3%**、曲別 **42.3%–78.4%**；CSV 内の `auto55_rt` は `v1.0.0` 基準、上表 4 曲は `v1.1.1` 実測値）：[benchmarks/private_benchmark.csv](benchmarks/private_benchmark.csv)。
 
 ---
 
-## 公開 ABX テスト
+## オープンコミュニティ ABX 試聴デモ
 
-公開 **EBU SQAM** 6 音源のブラウザ ABX テスト：**https://2080tismqz.github.io/FlatFLAC/**  
+公開 **EBU SQAM** 6 音源を用いたオープンコミュニティ向け試聴・ブラインドテストデモ（現在のサンプル数では正式な統計的結論には至りません）：**https://2080tismqz.github.io/FlatFLAC/**  
 識別率（`X = A/B`・二項検定 *p* 値）と好みを分けて記録し、GitHub Issue 経由で自動集計します。
 
 ---
@@ -94,5 +94,5 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 
 - 400–600 kbps の標準 FLAC 互換向けです（FLAC 互換不要な 128–256 kbps 配信は Opus を推奨）。
 - **FLAC 固有仕様（ALAC 非対応）**：FLAC の `wasted_bits` シフトに依存するため標準 ALAC には直接移植できません（[ALAC 検証記録](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)）。
-- ビルド：`python cli/windows.py`（Win64 ZIP）/ `sh cli/debian.sh`（Debian `.deb`、Vulkan SDK 不要）。
-- [Apache License 2.0](LICENSE)。公開 ABX 音源は EBU SQAM テスト素材を使用しています。
+- ビルド：`python cli/windows.py`（Win64 ZIP）/ `sh cli/debian.sh`（Debian `.deb`、Vulkan SDK 不要）；テスト：`python -m unittest discover -s tests -v`。
+- ソースコードは [Apache License 2.0](LICENSE)。[docs/audio/](docs/audio/README.md) の EBU Tech 3253 (SQAM) 音源は第三者テスト素材であり Apache-2.0 の対象外です（[NOTICE](NOTICE) 参照）。

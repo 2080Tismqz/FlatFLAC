@@ -1,4 +1,4 @@
-"""FlatFLAC v1.1.0 CLI — deterministic CPU & Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC."""
+"""FlatFLAC v1.1.2 CLI — deterministic CPU & Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC."""
 from __future__ import annotations
 
 import argparse
@@ -29,7 +29,7 @@ from src.flac_meta import (
 )
 from src.v11_engine import BudgetError, encode_v11
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 PRESETS = {"compact": 45.0, "balanced": 55.0, "quality": 65.0}
 SUPPORTED_EXTS = {".flac", ".wav", ".wave", ".aif", ".aiff", ".aifc"}
 STDIN_RAM_LIMIT = 256 * 1024 * 1024  # 256 MB before spilling stdin to temporary file
@@ -287,48 +287,74 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
     eff_max_br = max(1.0, args.max_bitrate - small_meta_bytes * fs / 125.0 / len(x)) if args.max_bitrate is not None else None
 
     trace = [] if args.trace else None
-    buf, eng = encode_v11(
-        x, fs, b,
-        bitrate=eff_bitrate,
-        snr=goal,
-        max_bitrate=eff_max_br,
-        workers=args.workers,
-        backend_name=args.backend,
-        device=args.device,
-        batch=is_batch,
-        gpu_refine=args.gpu_refine,
-        trace=trace,
-    )
-    audio_bytes = len(buf)
 
-    # Splice preserved metadata + ENCODER tag + rebuilt valid SEEKTABLE
-    seek_payload = build_seektable(eng["frame_lengths"], eng["block_size"], len(x), fs) if copy_meta else None
-    if copy_meta or enc_tag:
-        buf = inject_metadata(
-            buf, source_blocks,
-            copy_metadata=copy_meta,
-            encoder_tag=enc_tag,
-            seektable_payload=seek_payload,
+    def _run_and_verify(req_backend: str, req_refine: bool):
+        raw_buf, eng_info = encode_v11(
+            x, fs, b,
+            bitrate=eff_bitrate,
+            snr=goal,
+            max_bitrate=eff_max_br,
+            workers=args.workers,
+            backend_name=req_backend,
+            device=args.device,
+            batch=is_batch,
+            gpu_refine=req_refine,
+            trace=trace,
+        )
+        raw_audio_bytes = len(raw_buf)
+        out_buf = raw_buf
+        # Splice preserved metadata + ENCODER tag + rebuilt valid SEEKTABLE
+        seek_payload = build_seektable(eng_info["frame_lengths"], eng_info["block_size"], len(x), fs) if copy_meta else None
+        if copy_meta or enc_tag:
+            out_buf = inject_metadata(
+                out_buf, source_blocks,
+                copy_metadata=copy_meta,
+                encoder_tag=enc_tag,
+                seektable_payload=seek_payload,
+            )
+        # --keep-smaller: if source is already FLAC and new output is not smaller, copy original FLAC losslessly
+        kept = False
+        if args.keep_smaller and source_blocks and len(out_buf) >= orig_bytes:
+            kept = True
+            if stdin_flac_bytes is not None:
+                out_buf = stdin_flac_bytes
+            elif src_path is not None:
+                out_buf = src_path.read_bytes()
+        dec_stats = _score_decoded(x, out_buf, fs, b)
+        return out_buf, raw_audio_bytes, eng_info, kept, dec_stats
+
+    def _snr_failed(eng_info: dict, kept: bool, dec_stats: dict) -> bool:
+        return bool(
+            goal is not None
+            and not kept
+            and not eng_info.get("capped_by_max_bitrate")
+            and not dec_stats["exact"]
+            and dec_stats["snr_db"] < goal - 1e-4
         )
 
-    # --keep-smaller: if source is already FLAC and new output is not smaller, copy original FLAC losslessly
-    kept_original = False
-    if args.keep_smaller and source_blocks and len(buf) >= orig_bytes:
-        kept_original = True
-        if stdin_flac_bytes is not None:
-            buf = stdin_flac_bytes
-        elif src_path is not None:
-            buf = src_path.read_bytes()
+    buf, audio_bytes, eng, kept_original, stats = _run_and_verify(args.backend, args.gpu_refine)
 
-    # Decode verification & exact quality metrics
-    stats = _score_decoded(x, buf, fs, b)
-    if (
-        goal is not None
-        and not kept_original
-        and not eng.get("capped_by_max_bitrate")
-        and not stats["exact"]
-        and stats["snr_db"] < goal - 1e-4
-    ):
+    # Automatic fallback when --no-gpu-refine fails post-decode float64 SNR verification:
+    # 1) Retry same GPU backend with --gpu-refine enabled
+    # 2) If still below goal, fall back to deterministic --backend cpu
+    if _snr_failed(eng, kept_original, stats):
+        if eng.get("backend") in ("vulkan", "opencl") and not eng.get("gpu_refine", False):
+            gpu_backend = eng["backend"]
+            print(
+                f"flatflac: warning: {gpu_backend} --no-gpu-refine post-decode SNR "
+                f"{stats['snr_db']:.4f} dB < {goal:g} dB; retrying with --gpu-refine",
+                file=sys.stderr,
+            )
+            buf, audio_bytes, eng, kept_original, stats = _run_and_verify(gpu_backend, True)
+            if _snr_failed(eng, kept_original, stats):
+                print(
+                    f"flatflac: warning: {gpu_backend} --gpu-refine post-decode SNR "
+                    f"{stats['snr_db']:.4f} dB < {goal:g} dB; falling back to --backend cpu",
+                    file=sys.stderr,
+                )
+                buf, audio_bytes, eng, kept_original, stats = _run_and_verify("cpu", False)
+
+    if _snr_failed(eng, kept_original, stats):
         raise RuntimeError(f"SNR verification failed: got {stats['snr_db']:.4f} dB < {goal} dB")
 
     # Atomic write + optional flac -t verification
@@ -394,6 +420,37 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
     if trace is not None:
         result["trace"] = trace
     return result
+
+
+def run(args) -> dict:
+    """Programmatic single-file entry point compatible with cli/qa.py SimpleNamespace callers."""
+    ns = argparse.Namespace(
+        source=str(args.source),
+        output=str(args.output),
+        bitrate=getattr(args, "bitrate", None),
+        snr=getattr(args, "snr", None),
+        auto=getattr(args, "auto", None),
+        max_bitrate=getattr(args, "max_bitrate", None),
+        workers=getattr(args, "workers", 3),
+        backend=getattr(args, "backend", "cpu"),
+        device=getattr(args, "device", 0),
+        gpu_refine=getattr(args, "gpu_refine", True),
+        recursive=getattr(args, "recursive", False),
+        jobs=getattr(args, "jobs", 1),
+        skip_existing=getattr(args, "skip_existing", False),
+        keep_smaller=getattr(args, "keep_smaller", False),
+        in_place=getattr(args, "in_place", False),
+        verify=getattr(args, "verify", True),
+        dry_run=getattr(args, "dry_run", False),
+        force=getattr(args, "force", True),
+        no_metadata=getattr(args, "no_metadata", True),
+        no_encoder_tag=getattr(args, "no_encoder_tag", True),
+        json=getattr(args, "json", True),
+        trace=getattr(args, "trace", False),
+        quiet=getattr(args, "quiet", True),
+        no_progress=getattr(args, "no_progress", True),
+    )
+    return _process_one(ns.source, ns.output, ns, is_batch=False)
 
 
 def _format_summary_line(r: dict) -> str:

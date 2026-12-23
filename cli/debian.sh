@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 export LC_ALL=C
-VER="1.1.1"
+VER="1.1.2"
 dest=$(mktemp -d)
 app="$dest/usr/lib/flatflac"
 mkdir -p "$app/bin" "$dest/usr/bin" "$dest/DEBIAN" "$dest/usr/share/doc/flatflac" "$dest/usr/share/man/man1"
@@ -23,6 +23,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: FlatFLAC Maintainers <flatflac@users.noreply.github.com>
 Depends: python3 (>= 3.10), python3-numpy, python3-soundfile, libflac12, flac, libc6
+Suggests: libvulkan1
 Description: Whole-track rate or SNR control for quantized PCM in standard FLAC
  Deterministic CPU and optional Vulkan/OpenCL GPU hybrid RDO preprocessor
  producing 100% standard RFC 9639 FLAC streams with metadata preservation.

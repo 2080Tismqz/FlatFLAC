@@ -282,14 +282,22 @@ def solve_snr_lagrangian(
     beta: float = 0.8,
     max_bytes: Optional[int] = None,
 ) -> tuple[np.ndarray, dict]:
-    """Direct-lambda Lagrangian solver: minimize total bytes subject to exact full-band SNR >= goal_db."""
+    """Scan lambda along the beta-weighted (default beta=0.8) distortion-rate frontier
+    until whole-track exact unweighted full-band SNR reaches at least goal_db.
+
+    Frame selection minimizes the energy-weighted objective `w_cost + lam * r_eff`
+    (preserving quiet-segment headroom), while feasibility (`snr_db >= goal_db`) is
+    verified against the exact unweighted whole-track squared error sum `e_sum`.
+    """
     N = opts.shape[1]
     j_idx = np.arange(N)
 
+    # Energy-weighted per-subblock distortion cost (beta = 0.8) for frontier traversal
     w = np.power(sig_f32d + 1e-7, -beta)
     w_cost = np.sum(errors * w[None, :, :], axis=2)
     w_cost = np.where(mask, w_cost, np.inf)
 
+    # Exact unweighted whole-track error sum used for the outer full-band SNR constraint
     e_sum = np.sum(errors, axis=2)
     r_eff = np.where(mask, rates, 10**15)
     max_err = total_sig_norm * (10.0 ** (-(goal_db + 1e-4) / 10.0))

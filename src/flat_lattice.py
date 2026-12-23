@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 import numpy as np
 import soundfile as sf
-from scipy.fft import rfft
+from numpy.fft import rfft
 from src.flac_pack import features, packets, stream
 
 ROOT = Path(__file__).resolve().parents[1]

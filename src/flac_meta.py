@@ -227,7 +227,7 @@ def detect_recompression(
 
     active_frames = 0
     wasted_frames = 0
-    tz_values = set()
+    frame_wbs: list[int] = []
     for i in range(n_frames):
         seg = x[i * 2048:(i + 1) * 2048]
         # Skip silent frames
@@ -245,18 +245,20 @@ def detect_recompression(
             or_ms = int(np.bitwise_or.reduce(np.abs(m))) | int(np.bitwise_or.reduce(np.abs(d)))
             tz_ms = ctz(or_ms)
             tz = max(tz_lr, tz_ms)
+        frame_wbs.append(tz)
         if tz > 0:
             wasted_frames += 1
-            tz_values.add(tz)
 
     if active_frames >= 4:
         ratio = wasted_frames / active_frames
-        # Avoid false-flagging genuine 16-bit-in-24-bit padded masters (constant tz == 8 across every frame)
-        if bits == 24 and tz_values == {8}:
-            return None
-        if ratio >= 0.65 and (bits == 16 or len(tz_values) >= 2 or any(v != 8 for v in tz_values)):
+        min_wb = min(frame_wbs)
+        max_wb = max(frame_wbs)
+        # Constant non-zero wasted_bits across all active frames (e.g. 16-in-24 or 20-in-24 lossless masters)
+        # must NOT be flagged as previously lossy-compressed; require inter-frame variation (min_wb != max_wb).
+        if ratio >= 0.65 and min_wb != max_wb:
+            nz_shifts = sorted({wb for wb in frame_wbs if wb > 0})
             return (
-                f"Detected wasted_bits > 0 in {wasted_frames}/{active_frames} leading frames "
-                f"(shifts={sorted(tz_values)}); input appears already lossy-preprocessed"
+                f"Detected varying wasted_bits > 0 in {wasted_frames}/{active_frames} leading frames "
+                f"(range={min_wb}..{max_wb}, shifts={nz_shifts}); input appears already lossy-preprocessed"
             )
     return None

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.2 (2026-12-23)
+
+- **Automatic safety fallback for `--no-gpu-refine`**: If post-decode `float64` SNR verification fails under `--no-gpu-refine`, `flatflac` now logs a warning to `stderr` and automatically retries with `--gpu-refine` (falling back to `--backend cpu` if still below target) instead of aborting.
+- **Tighter anti-recompression guard (zero false positives on 16-in-24 lossless discs)**: Constant non-zero `wasted_bits` across all leading active frames (e.g., 16-bit or 20-bit masters zero-padded into a 24-bit container) is no longer flagged; heuristic blocking now requires inter-frame `wasted_bits` variation (`min_wb != max_wb`) in addition to `ENCODER` tag matching.
+- **Exact solver documentation & benchmark wording alignment**:
+  - Updated `solve_snr_lagrangian()` docstring/comments to accurately describe scanning λ along the β = 0.8 weighted distortion-rate frontier until exact unweighted full-band `snr_db >= goal` (no mathematical change).
+  - Unified `--no-gpu-refine` delta wording (`+0.47%–+2.05%`), clarified `FlatFLAC (block 2048)` vs. `untagged libFLAC -8 (block 4096)` baseline, distinguished `v1.0.0` `auto55_rt` in `benchmarks/private_benchmark.csv` from `v1.1.1` 4-track throughput, and framed the Open ABX page as a community listening demo.
+- **Packaging, licensing & automated regression tests**:
+  - Added `Suggests: libvulkan1` (never in `Depends:`) to Debian packaging so headless servers do not pull Vulkan packages.
+  - Added root `NOTICE` and `docs/audio/README.md` documenting third-party EBU Tech 3253 (SQAM) audio provenance and exclusion from Apache-2.0.
+  - Added lightweight synthetic regression suite `tests/` and restored `cli/qa.py` compatibility (`run()` wrapper).
+
 ## 1.1.1 (2026-12-23)
 
 - **Near-zero GPU-vs-CPU bitrate gap (`+0.00%` to `+0.04%`) via Top-3 Calibrated Sparse Refinement**:

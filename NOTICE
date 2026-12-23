@@ -1,0 +1,24 @@
+FlatFLAC
+Copyright 2026 FlatFLAC Contributors
+
+This product includes software developed under the Apache License, Version 2.0
+(see LICENSE).
+
+===============================================================================
+Third-Party Audio Test Material (Excluded from Apache License 2.0)
+===============================================================================
+
+The audio clips under `docs/audio/` (`sqam_*_ref.flac` and derived
+`sqam_*_flatflac.flac` files) originate from the EBU Tech 3253 Sound Quality
+Assessment Material (SQAM) test collection:
+
+  Source:    European Broadcasting Union (EBU) — Tech 3253 (SQAM)
+             https://tech.ebu.ch/publications/sqamcd
+  Copyright: European Broadcasting Union (EBU) and respective original
+             rights holders.
+
+These audio files are NOT licensed under the Apache License 2.0. They are
+included solely for non-commercial audio codec evaluation and the open
+community ABX listening demonstration hosted on GitHub Pages. Any
+redistribution or commercial use of those audio files remains subject to the
+terms of the European Broadcasting Union and original rights holders.
