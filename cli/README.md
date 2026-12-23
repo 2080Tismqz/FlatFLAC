@@ -3,13 +3,17 @@
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 
-FlatFLAC 1.1.2GUI accepts 44.1, 48 and 96 kHz audio without resampling. Drop a file or folder into the window and choose an average bitrate or a whole-track SNR target. The 45, 55 and 65 dB presets use both channels over the full track. A bitrate cap takes priority. **Processing is lossy. Keep your originals.**
+FlatFLAC 1.1.3 accepts 44.1, 48 and 96 kHz audio without resampling. Drop a file or folder into the window and choose an average bitrate or a whole-track SNR target. The 45, 55 and 65 dB presets use both channels over the full track. A bitrate cap takes priority. **Processing is lossy. Keep your originals.**
+
+**CLI + GUI 1.1.3 removes the 96 kHz input restriction.** Both interfaces preserve the input sample rate.
+
+[FlatFLAC-1.1.3-python.zip](https://github.com/2080Tismqz/FlatFLAC/releases/download/v1.1.3/FlatFLAC-1.1.3-python.zip) · [Portable Python CPU package and dependencies](https://github.com/2080Tismqz/FlatFLAC/blob/v1.1.3/cli/PORTABLE.md)
 
 
 Deterministic, zero-weight integer RDO preprocessor for standard `libFLAC -8` (RFC 9639) with optional Vulkan Compute & OpenCL GPU acceleration.  
 Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -8` (`block 4096`; FlatFLAC uses `block 2048`; mean **67.3%** across 22 tracks at 55 dB SNR) with **100% standard `.flac` playback**, full metadata/cover-art preservation, whole-track bitrate/SNR control, **`29–38× RT`** CPU throughput, and **`44–56× RT`** Vulkan GPU hybrid throughput (**`0.00%–0.04%`** bitrate delta vs. exact CPU; **`67–82× RT`** with `--no-gpu-refine`).
 
-- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI
+- **Releases (Win64 ZIP / Debian 12 `.deb`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.3
 - **Live Open ABX Test (EBU SQAM)**: https://2080tismqz.github.io/FlatFLAC/
 - **CLI & GPU Spec (`v1.1`)**: [docs/CLI_SPEC_v1.1.md](docs/CLI_SPEC_v1.1.md) · **Design Notes & Ablations**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
@@ -17,9 +21,9 @@ Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -
 
 ## Quick Start & CLI Contract
 
-Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI):
-- **Windows x64** · `FlatFLAC-1.1.2GUI-win64.zip` — Extract the entire ZIP and open `FlatFLAC-GUI.exe`. Use `flatflac.exe` for the CLI.
-- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb` — Open FlatFLAC from the applications menu or run `flatflac-gui`.
+Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.1.3):
+- **Windows x64** · `FlatFLAC-1.1.3-win64.zip` — Extract the entire ZIP and open `FlatFLAC-GUI.exe`. Use `flatflac.exe` for the CLI.
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.1.3-1_amd64.deb` — Open FlatFLAC from the applications menu or run `flatflac-gui`.
 
 ```sh
 # Single file (preserves tags, ReplayGain, cover art, rebuilt SEEKTABLE)
@@ -109,7 +113,7 @@ Records discrimination (`X = A/B`, binomial *p*-value) and preference separately
 
 - **Scope**: Built for 400–600 kbps archival/portable audio inside standard FLAC; not a replacement for Opus at 128–256 kbps where FLAC playback compatibility is unnecessary.
 - **FLAC-specific (no ALAC port)**: Relies on FLAC's native per-subframe `wasted_bits` bit-shift; standard ALAC lacks this field, so `2^s` lattice quantization increases ALAC file size ([ALAC empirical analysis](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)).
-- **Sample rates (`1.1.2GUI`)**: 44.1, 48 and 96 kHz mono/stereo 16/24-bit WAV/FLAC/AIFF natively.
+- **Sample rates (`1.1.3`)**: 44.1, 48 and 96 kHz mono/stereo 16/24-bit WAV/FLAC/AIFF natively.
 
 ---
 

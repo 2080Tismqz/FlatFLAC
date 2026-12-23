@@ -1,4 +1,4 @@
-"""FlatFLAC v1.1.2 CLI — deterministic CPU & Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC."""
+"""FlatFLAC v1.1.3 CLI — deterministic CPU & Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC."""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +30,7 @@ from src.flac_meta import (
 from src.flac_pack import SUPPORTED_RATES
 from src.v11_engine import BudgetError, encode_v11
 
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 PRESETS = {"compact": 45.0, "balanced": 55.0, "quality": 65.0}
 SUPPORTED_EXTS = {".flac", ".wav", ".wave", ".aif", ".aiff", ".aifc"}
 STDIN_RAM_LIMIT = 256 * 1024 * 1024  # 256 MB before spilling stdin to temporary file
@@ -509,7 +509,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-metadata", action="store_true", help="Do not copy source FLAC metadata blocks or SEEKTABLE")
     p.add_argument("--no-encoder-tag", action="store_true", help="Do not write ENCODER / ENCODER_ORIG tags")
 
-    p.add_argument("--backend", choices=["auto", "cpu", "vulkan", "opencl"], default="auto", help="R-D estimator backend (default: auto)")
+    p.add_argument("--backend", choices=["auto", "cpu"] if (Path(__file__).parent / "PORTABLE.md").is_file() else ["auto", "cpu", "vulkan", "opencl"], default="auto", help="R-D estimator backend (default: auto)")
     p.add_argument("--device", type=int, default=0, help="GPU device index for vulkan/opencl backend (default: 0)")
     p.add_argument("--gpu-refine", action=argparse.BooleanOptionalAction, default=True, help="Calibrate & sparse-refine GPU boundary frames with libFLAC -8 (default: on; <0.05%% gap vs CPU)")
     p.add_argument("--workers", type=int, choices=range(1, 5), default=3, help="CPU libFLAC metering threads per track (1..4, default: 3)")

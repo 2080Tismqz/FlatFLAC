@@ -12,6 +12,12 @@ WRITE = ct.CFUNCTYPE(I, P, P, ct.c_size_t, U, U, P)
 @lru_cache(maxsize=1)
 def library():
     dll = Path(__file__).resolve().parents[1] / "bin/libFLAC.dll"
+    if isinstance(dll, Path) and not dll.is_file():
+        import ctypes.util
+        import os
+        dll = os.environ.get("FLATFLAC_LIBFLAC") or ct.util.find_library("FLAC") or ct.util.find_library("libFLAC")
+        if not dll:
+            raise OSError("Install libFLAC or set FLATFLAC_LIBFLAC to its absolute shared library path")
     lib = ct.CDLL(str(dll))
     def bind(name, result, *args):
         fn = getattr(lib, "FLAC__stream_encoder_"+name)

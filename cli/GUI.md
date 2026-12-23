@@ -1,9 +1,9 @@
-# FlatFLAC 1.1.2GUI
+# FlatFLAC 1.1.3
 
-The bundled CLI is version 1.1.2. Input rates are 44.1, 48 and 96 kHz. Encoding is lossy.
+The bundled CLI is version 1.1.3. Input rates are 44.1, 48 and 96 kHz. Encoding is lossy.
 
 Windows x64: extract the entire ZIP, then open FlatFLAC-GUI.exe. The runtime is included.
-Debian 12 amd64: install the local file with sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb
+Debian 12 amd64: install the local file with sudo apt install ./flatflac_1.1.3-1_amd64.deb
 Launch FlatFLAC from the desktop menu or run flatflac-gui. The flatflac CLI remains available.
 This build upgrades the existing flatflac package. Keep your original audio.
 

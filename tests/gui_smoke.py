@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert all(r['status']=='skipped_existing' for r in w.results)
     w.chk_skip_existing.setChecked(False)
     w.chk_recursive.setChecked(False)
-    w.cmb_backend.setCurrentIndex(w.cmb_backend.findData('auto'))
+    w.cmb_backend.setCurrentIndex(max(0,w.cmb_backend.findData('auto')))
     good(execute(src,d/'default.flac'))
     for bits, audio in [(16,signal[:,0]), (24,signal)]:
         hi=d/f'hi{bits}.flac'

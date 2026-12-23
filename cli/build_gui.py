@@ -36,6 +36,7 @@ def overlay(dest):
     for rel in ['src/v11_engine.py','src/flac_pack.py','cli/flatflac_gui.py','FlatFLAC-GUI.pyw','cli/GUI.md']:
         copy(ROOT/rel,dest/rel)
     (dest/'cli/__init__.py').touch()
+    copy(ROOT/'cli/CHANGELOG.md',dest/'CHANGELOG.md')
     copy(ROOT/'cli/README.md',dest/'README.md')
     copy(ROOT/'cli/flatflac.py',dest/'flatflac.py')
 if __name__=='__main__':

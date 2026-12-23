@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.3
+
+- CLI and GUI now ship together on Windows x64 and Debian 12 amd64. Both report 1.1.3.
+- Removed the 96 kHz input restriction for 16/24-bit mono and stereo FLAC, WAV and AIFF. Native rates are 44.1, 48 and 96 kHz.
+- Added a portable Python/NumPy CPU package with optional PyQt6 GUI, using system libFLAC and flac.
+- This release supersedes the withdrawn 1.1.2GUI build.
+
 ## 1.1.2 (2026-12-23)
 
 - **Automatic safety fallback for `--no-gpu-refine`**: If post-decode `float64` SNR verification fails under `--no-gpu-refine`, `flatflac` now logs a warning to `stderr` and automatically retries with `--gpu-refine` (falling back to `--backend cpu` if still below target) instead of aborting.

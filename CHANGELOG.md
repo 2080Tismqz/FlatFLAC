@@ -1,13 +1,11 @@
 # Changelog
 
-## 1.1.2GUI
+## 1.1.3
 
-Windows x64 and Debian 12 amd64 desktop builds with the 1.1.2 encoder. Choose a whole-track SNR target, a 45/55/65 dB preset or an average bitrate budget. A bitrate cap takes priority over SNR. Encoding is lossy. Keep the originals.
-
-- Windows users should extract the complete ZIP and launch FlatFLAC-GUI.exe.
-- On Debian run `sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb` and start `flatflac-gui`.
-- Native 44.1, 48 and 96 kHz input without resampling.
-- Both packages include the CLI. Windows ships the PyQt6 runtime. Debian uses system Qt.
+- CLI and GUI now ship together on Windows x64 and Debian 12 amd64. Both report 1.1.3.
+- Removed the 96 kHz input restriction for 16/24-bit mono and stereo FLAC, WAV and AIFF. Native rates are 44.1, 48 and 96 kHz.
+- Added a portable Python/NumPy CPU package with optional PyQt6 GUI, using system libFLAC and flac.
+- This release supersedes the withdrawn 1.1.2GUI build.
 
 ## 1.1.2 (2026-12-23)
 

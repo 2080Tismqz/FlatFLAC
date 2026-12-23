@@ -45,7 +45,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CLI_SCRIPT = REPO_ROOT / "flatflac.py"
 if not CLI_SCRIPT.is_file():
     CLI_SCRIPT = REPO_ROOT / "cli" / "flatflac.py"
-VERSION = "1.1.2GUI"
+VERSION = "1.1.3"
+PORTABLE = (REPO_ROOT / "PORTABLE.md").is_file()
 
 def _icon():
     pix = QPixmap(64, 64)
@@ -484,7 +485,7 @@ class FlatFLACWindow(QMainWindow):
         # Right side of Tab 1: Acceleration backend
         self.lbl_backend = QLabel()
         self.cmb_backend = QComboBox()
-        for val in ("auto", "vulkan", "opencl", "cpu"):
+        for val in (("cpu",) if PORTABLE else ("auto", "vulkan", "opencl", "cpu")):
             self.cmb_backend.addItem(val, val)
         self.cmb_backend.currentIndexChanged.connect(self._sync_mode_controls)
 
@@ -658,7 +659,7 @@ class FlatFLACWindow(QMainWindow):
 
     def _apply_lang(self) -> None:
         self.setWindowTitle(f"FlatFLAC {VERSION}")
-        self.lbl_title.setText("FlatFLAC")
+        self.lbl_title.setText(f"FlatFLAC {VERSION}")
         self.lbl_subtitle.setText(
             self._tr(
                 "拖入文件或文件夹，生成标准 FLAC。编码可能改变原始音频，请保留原件。",
