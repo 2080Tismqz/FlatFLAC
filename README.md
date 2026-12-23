@@ -2,6 +2,10 @@
 
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
+**[Desktop app 1.1.2GUI](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI)** · Windows x64 / Debian 12 amd64 · [GUI.md](cli/GUI.md)
+
+![FlatFLAC GUI](docs/gui.png)
+
 Deterministic, zero-weight integer RDO preprocessor for standard `libFLAC -8` (RFC 9639) with optional Vulkan Compute & OpenCL GPU acceleration.  
 Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -8` (`block 4096`; FlatFLAC uses `block 2048`; mean **67.3%** across 22 tracks at 55 dB SNR) with **100% standard `.flac` playback**, full metadata/cover-art preservation, whole-track bitrate/SNR control, **`29–38× RT`** CPU throughput, and **`44–56× RT`** Vulkan GPU hybrid throughput (**`0.00%–0.04%`** bitrate delta vs. exact CPU; **`67–82× RT`** with `--no-gpu-refine`).
 

@@ -2,6 +2,10 @@
 
 [English](README.md) | **简体中文** | [日本語](README.ja.md)
 
+**[图形界面 1.1.2GUI](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI)** · Windows x64 / Debian 12 amd64 · [GUI.md](cli/GUI.md)
+
+![FlatFLAC GUI](docs/gui.png)
+
 面向标准 `libFLAC -8`（RFC 9639）的确定性、零权重整数率失真（RDO）预处理器，支持 Vulkan Compute / OpenCL GPU 混合加速。  
 在保持 **100% 标准 `.flac` 原生解码兼容**与完整元数据/封面搬运的前提下，相对无标签 `libFLAC -8`（`block 4096`，FlatFLAC 采用 `block 2048`）缩小立体声 16/24-bit 文件体积 **42%–78%**（22 首曲目 55 dB SNR 均值缩小 **67.3%**）；`--snr 55` 吞吐达 **`29–38× RT`（CPU）** 与 **`44–56× RT`（Vulkan GPU 精修模式，相对纯 CPU 码率差仅 `0.00%–0.04%`；`--no-gpu-refine` 极速模式达 `67–82× RT`）**。
 

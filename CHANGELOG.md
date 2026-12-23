@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.2GUI
+
+Windows x64 and Debian 12 amd64 desktop builds with the 1.1.2 encoder. Choose a whole-track SNR target, a 45/55/65 dB preset or an average bitrate budget. A bitrate cap takes priority over SNR. Encoding is lossy. Keep the originals.
+
+- Windows users should extract the complete ZIP and launch FlatFLAC-GUI.exe.
+- On Debian run `sudo apt install ./flatflac_1.1.2-1+gui1_amd64.deb` and start `flatflac-gui`.
+- Supported input rates are 44.1 and 48 kHz. This release rejects 96 kHz input.
+- Both packages include the CLI. Windows ships the PyQt6 runtime. Debian uses system Qt.
+
 ## 1.1.2 (2026-12-23)
 
 - **Automatic safety fallback for `--no-gpu-refine`**: If post-decode `float64` SNR verification fails under `--no-gpu-refine`, `flatflac` now logs a warning to `stderr` and automatically retries with `--gpu-refine` (falling back to `--backend cpu` if still below target) instead of aborting.

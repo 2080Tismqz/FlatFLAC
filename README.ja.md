@@ -2,6 +2,10 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **日本語**
 
+**[デスクトップ版 1.1.2GUI](https://github.com/2080Tismqz/FlatFLAC/releases/tag/1.1.2GUI)** · Windows x64 / Debian 12 amd64 · [GUI.md](cli/GUI.md)
+
+![FlatFLAC GUI](docs/gui.png)
+
 標準 `libFLAC -8`（RFC 9639）向けの決定論的・ゼロパラメータ整数 RDO プリプロセッサ（Vulkan Compute / OpenCL GPU ハイブリッド加速対応）。  
 **100% 標準 `.flac` 再生互換**と完全なメタデータ/ジャケット保持を保ったまま、無タグ `libFLAC -8`（`block 4096`；FlatFLAC は `block 2048`）比で容量を **42%–78%** 削減（22 曲 55 dB SNR 平均 **67.3%** 削減）。`--snr 55` で **`29–38× RT`（CPU）**、**`44–56× RT`（Vulkan GPU 精密モード、CPU 比ビットレート差 `0.00%–0.04%`；`--no-gpu-refine` で `67–82× RT`）** を達成します。
 

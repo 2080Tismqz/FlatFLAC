@@ -364,12 +364,14 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
             with tempfile.TemporaryDirectory(prefix="flatflac-ver-") as td:
                 tp = Path(td) / "stream.flac"
                 tp.write_bytes(buf)
-                subprocess.run([verifier, "-s", "-t", str(tp)], check=True)
+                subprocess.run([verifier, "-s", "-t", str(tp)], check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         sys.stdout.buffer.write(buf)
         sys.stdout.buffer.flush()
     else:
         assert out_path is not None
-        tmp_path = out_path.with_name(out_path.name + ".flatflac.tmp")
+        fd, name = tempfile.mkstemp(dir=_win_long(out_path.parent), prefix=".flatflac-", suffix=".tmp")
+        os.close(fd)
+        tmp_path = Path(name)
         _register_tmp(tmp_path)
         try:
             with open(_win_long(tmp_path), "wb") as f:
@@ -377,8 +379,13 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
                 f.flush()
                 os.fsync(f.fileno())
             if args.verify:
-                subprocess.run([verifier, "-s", "-t", _win_long(tmp_path)], check=True)
-            os.replace(_win_long(tmp_path), _win_long(out_path))
+                subprocess.run([verifier, "-s", "-t", _win_long(tmp_path)], check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if same_file or args.force:
+                os.replace(_win_long(tmp_path), _win_long(out_path))
+            elif os.name == "nt":
+                os.rename(_win_long(tmp_path), _win_long(out_path))
+            else:
+                os.link(tmp_path, out_path)
         finally:
             _unregister_tmp(tmp_path)
             if tmp_path.exists():
@@ -585,6 +592,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             rel = f.relative_to(in_dir).with_suffix(".flac")
             pairs.append((str(f), str(out_dir / rel)))
 
+        if len({os.path.normcase(dst) for _, dst in pairs}) != len(pairs):
+            print("flatflac: multiple inputs would write the same FLAC file. Rename one source first.", file=sys.stderr)
+            return 2
         ok_count = 0
         fail_count = 0
         tty = sys.stderr.isatty() and not args.no_progress and not args.quiet
