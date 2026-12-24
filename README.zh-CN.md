@@ -1,5 +1,7 @@
 # FlatFLAC
 
+**1.2.0 (S24)** CPU 与精修 GPU 的定码率模式会在大量帧触及搜索下界时补测较细的量化档。仅在字节数不增加、加权及总平方误差均降低、内部块均值与 P01、P10 均不退步时采用。编码可能变慢，个别帧仍可能退步。定 SNR 模式沿用原逻辑。
+
 **1.2.0 更新（S20）** 每首歌的 CPU 探测线程默认 8，可用 `--workers` 设置 1 至 16，GUI 保留已保存的选择。整曲 SNR 受码率上限约束时，编码器会尝试补测缺失的量化档位并重新分配字节。JSON 中的 `partial_snr_capped` 表示 SNR 有改善但仍未达标。GPU 精修超预算时会补测候选并重试。
 
 **1.2.0** 使用 --snr 或 --auto 配合 --max-bitrate 时，若首次分配未达到整曲 SNR 目标，CPU、Vulkan 和 OpenCL 精修路径会在已实测的 FLAC 帧包中重新分配。JSON 中的 snr_recovered 表示在不增加封顶音频大小的前提下达标。未找到满足保护条件的解时，仍优先遵守码率上限。单独指定码率、未封顶的 SNR 及关闭 GPU 精修时沿用原分配逻辑。
@@ -29,7 +31,7 @@
 
 从 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.2.0) 获取预编译发行版：
 - **Windows x64** · `FlatFLAC-1.2.0-win64.zip` — 完整解压后双击 `FlatFLAC-GUI.exe`。命令行使用 `flatflac.exe`。
-- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-2_amd64.deb` — 从应用菜单打开 FlatFLAC，或运行 `flatflac-gui`。
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-3_amd64.deb` — 从应用菜单打开 FlatFLAC，或运行 `flatflac-gui`。
 
 ```sh
 # 单文件处理（自动搬运标签、ReplayGain、封面并重建合法 SEEKTABLE）

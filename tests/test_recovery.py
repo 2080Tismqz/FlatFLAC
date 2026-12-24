@@ -29,3 +29,21 @@ class RecoveryTests(unittest.TestCase):
         self.assertIsNone(self.solve(65))
         self.assertIsNone(self.solve(53.3, limit=19))
         self.assertIsNone(self.solve(53.3, capped=False))
+
+class GapTests(unittest.TestCase):
+    def test_thresholds(self):
+        from src.v11_engine import _gap_rows
+        cap = np.full(100, 12)
+        opts = np.array([cap*0, cap, cap+2])
+        def probe(count, bits=16, mono=False):
+            return _gap_rows(opts, np.where(np.arange(100)<count,12,14), cap, bits, mono)
+        self.assertIsNone(probe(2))
+        self.assertEqual(probe(3)[:,0].tolist(), [2,3])
+        self.assertEqual(probe(8,24,True)[:,0].tolist(), [8,10,12,14])
+        cap[-1] = 0
+        self.assertTrue(np.all(probe(9)[:,-1] == 0))
+
+    def test_floor(self):
+        from src.v11_engine import _gap_rows
+        for b,k in [(16,2),(24,8)]:
+            self.assertIsNone(_gap_rows(np.array([[0],[k]]),np.array([k]),np.array([10]),b,False))

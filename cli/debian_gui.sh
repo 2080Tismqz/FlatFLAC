@@ -13,7 +13,7 @@ cp cli/flatflac.py "$app/"
 cp src/v11_engine.py src/s20.py src/flac_pack.py "$app/src/"
 gzip -9n < cli/flatflac.1 > "$root/usr/share/man/man1/flatflac.1.gz"
 cp cli/CHANGELOG.md cli/README.md cli/GUI.md "$root/usr/share/doc/flatflac/"
-sed -i 's/^Version:.*/Version: 1.2.0-2/;s/^Depends:.*/&, python3-pyqt6, qt6-qpa-plugins/;s/^Description:.*/Description: FlatFLAC desktop and command-line audio encoder/' "$root/DEBIAN/control"
+sed -i 's/^Version:.*/Version: 1.2.0-3/;s/^Depends:.*/&, python3-pyqt6, qt6-qpa-plugins/;s/^Description:.*/Description: FlatFLAC desktop and command-line audio encoder/' "$root/DEBIAN/control"
 cat > "$root/usr/bin/flatflac-gui" <<'LAUNCH'
 #!/bin/sh
 exec /usr/bin/python3 -EBs /usr/lib/flatflac/FlatFLAC-GUI.pyw "$@"
@@ -36,4 +36,4 @@ cat > "$root/usr/share/icons/hicolor/scalable/apps/flatflac.svg" <<'SVG'
 SVG
 desktop-file-validate "$root/usr/share/applications/flatflac.desktop"
 chmod -R a+rX "$root"
-dpkg-deb --root-owner-group --build "$root" flatflac_1.2.0-2_amd64.deb
+dpkg-deb --root-owner-group --build "$root" flatflac_1.2.0-3_amd64.deb

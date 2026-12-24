@@ -1,5 +1,7 @@
 # Changelog
 
+**1.2.0 (S24)** Fixed bitrate on CPU and refined GPU now probes missing low quantization indices when many frames hit the search edge. A replacement must use no extra bytes, reduce both weighted and total squared error, and preserve internal mean, P01 and P10 block scores. This can add encoding work. Individual frames can still regress. SNR mode is unchanged.
+
 ## 1.2.0
 
 **1.2.0 refresh (S20)** CPU metering now defaults to 8 workers per track (range 1–16, `--workers`). Saved GUI choices are retained. When a capped SNR target is missed, the encoder can measure missing quantization steps and redistribute bytes. JSON `partial_snr_capped` means SNR improved but remains below target. Refined GPU encoding retries an over-budget selection with additional measured packets.

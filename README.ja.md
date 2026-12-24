@@ -1,5 +1,7 @@
 # FlatFLAC
 
+**1.2.0 (S24)** CPU と精密 GPU の固定ビットレートモードで探索下限に集中した場合、細かい量子化候補を追加します。サイズを増やさず、重み付き誤差と総二乗誤差を減らし、内部ブロックの平均と P01、P10 を維持する場合だけ採用します。処理時間が延びる場合があります。SNR モードは従来通りです。
+
 **1.2.0 更新（S20）** 曲ごとの CPU 計測スレッド数は既定で 8 です。`--workers` で 1～16 を指定できます。GUI の保存済み設定は維持されます。ビットレート上限で SNR 目標に届かない場合は、量子化候補を追加計測して再配分します。`partial_snr_capped` は改善後も目標未達であることを示します。GPU 精密化で上限を超えた場合も追加計測して再試行します。
 
 **1.2.0** --snr または --auto と --max-bitrate を併用して目標 SNR に届かない場合、CPU と GPU（Vulkan、OpenCL の精密化あり）で測定済みの FLAC フレームを再配分します。JSON の snr_recovered は上限内で目標を達成したことを示します。条件を満たせない場合はビットレート上限を優先します。
@@ -29,7 +31,7 @@
 
 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.2.0) からビルド済みバイナリを入手できます：
 - **Windows x64** · `FlatFLAC-1.2.0-win64.zip` — ZIP をすべて展開し、`FlatFLAC-GUI.exe` を起動します。CLI は `flatflac.exe` です。
-- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-2_amd64.deb` — アプリメニューから FlatFLAC を開くか、`flatflac-gui` を実行します。
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-3_amd64.deb` — アプリメニューから FlatFLAC を開くか、`flatflac-gui` を実行します。
 
 ```sh
 # 単一ファイル（タグ・ReplayGain・ジャケット・SEEKTABLE を自動保持）

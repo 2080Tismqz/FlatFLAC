@@ -271,6 +271,72 @@ def _encode_lossless_with_lengths(x: np.ndarray, fs: int, b: int, block: int = 4
     return buf, [len(f) for f in frames], block
 
 
+def _gap_rows(opts, selected, cap, bits, mono):
+    """Probe low-index gaps only when a material share hits the lower edge."""
+    floor = 2 if bits == 16 else 8
+    low = np.min(np.where(opts > 0, opts, 2 * bits), axis=0)
+    pressure = np.mean((selected == low) & (low > floor))
+    if pressure < .03:
+        return None
+    # Two nearby scales for small gaps. Expand farther for sustained pressure.
+    depth = 8 if pressure >= .08 else 2
+    probes = np.arange(floor, floor + depth, 2 if mono else 1, dtype=np.int32)
+    return np.minimum(probes[:, None], 2 * cap)
+
+
+def _repair_bitrate_gap(table, opts, selected, ceiling):
+    """Reprice real packets. Accept only joint improvements over the prior file."""
+    rows = _gap_rows(opts, selected, table.cap, table.b, table.mono)
+    if rows is None:
+        return None
+    j = np.arange(table.N)
+    prior_size = table.header_bytes + sum(table.rate_cache[i][int(k)]
+                                          for i, k in enumerate(selected))
+    if prior_size > ceiling:
+        return None
+    table.meter_matrix(rows)
+    grid, valid, rates, errors = table.build_full_cached_grid()
+    prior = ((grid == selected) & valid).argmax(axis=0)
+    old = errors[prior, j]
+    sig = table.sig_f32d
+
+    weights = (sig + 1e-7) ** (-.8)
+    cost = (errors * weights).sum(axis=2)
+    orig_cost = cost[prior, j].sum()
+    active = table.sig > 1e-6
+    active.ravel()[table.n // 512:] = False
+    if not active.any() or orig_cost <= 0:
+        return None
+
+    def tails(err):
+        snr = 10 * np.log10((table.sig[active] + 1e-18) / (err[active] + 1e-18))
+        return np.percentile(snr, [1, 10])
+
+    # 512 stereo pairs per group. The mean uses the same finite error
+    # floor as the decoded-PCM metric, including exactly preserved groups.
+    local = 10 * np.log10((table.sig + 1e-15) / (errors + 1e-15))
+    penalty = ((140 - local.clip(-20, 140)) * active).sum(2) / active.sum()
+    reference = penalty[prior, j].sum()
+    baseline = tails(old)
+    target = prior_size * table.fs / (125.0 * table.n)
+    for mu in (0., .0625, .125, .1875, .25):
+        # A single synthetic component passes an already weighted objective.
+        obj = cost / orig_cost + mu * penalty
+        choice, result = choose_lagrangian(
+            rates, obj[:, :, None], sig[:, :1], table.n, table.fs,
+            table.header_bytes, target, beta=0., mask=valid)
+        new = errors[choice, j]
+        weighted = cost[choice, j].sum()
+        if (result['infeasible'] or result['total_bytes'] > prior_size
+                or weighted >= orig_cost or new.sum() >= old.sum()
+                or penalty[choice, j].sum() > reference
+                or np.any(tails(new) < baseline)):
+            continue
+        result['cost'] = float(weighted)
+        return grid[choice, j], result
+    return None
+
+
 def solve_snr_lagrangian(
     opts: np.ndarray,
     mask: np.ndarray,
@@ -725,6 +791,9 @@ def encode_v11(
                 sel_kf, _, _, res_f = _gpu_calibrate_and_refine(
                     table, opts, unique, est_rates, gpu_mse, bitrate=bitrate,
                 )
+                retry = _repair_bitrate_gap(table, opts, sel_kf, budget)
+                if retry is not None:
+                    sel_kf, res_f = retry
                 buf, _, flens = table.assemble_selection(sel_kf)
             else:
                 choice, res = choose_lagrangian(est_rates, gpu_mse, table.sig_f32d, n, fs, 42, bitrate, mask=unique)
@@ -808,6 +877,12 @@ def encode_v11(
                 selected = kk[c2, np.arange(table.N)]
                 res = new_res
                 reason = "rescued"
+
+        if not res['infeasible'] and not res.get('exact'):
+            retry = _repair_bitrate_gap(table, opts, selected, budget)
+            if retry is not None:
+                selected, res = retry
+                reason = 'rescued'
 
         orig2048_bytes = table.header_bytes + sum(table.rate_cache[j][0] for j in range(table.N))
         if res["total_bytes"] >= min(len(raw4096), orig2048_bytes):
