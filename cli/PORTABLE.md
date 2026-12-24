@@ -1,8 +1,8 @@
 # FlatFLAC 1.2.0 portable CPU edition
 
-**1.2.0 (S24)** Fixed bitrate on CPU and refined GPU now probes missing low quantization indices when many frames hit the search edge. A replacement must use no extra bytes, reduce both weighted and total squared error, and preserve internal mean, P01 and P10 block scores. This can add encoding work. Individual frames can still regress. SNR mode is unchanged.
+**FlatFLAC 1.2.0** The portable edition uses CPU only. Fixed-rate retry is enabled by default. Use --no-gap-retry or clear Fixed-rate retry in the GUI to disable additional fine-scale probes. SNR mode is unchanged.
 
-**1.2.0 refresh (S20)** CPU metering now defaults to 8 workers per track (range 1–16, `--workers`). Saved GUI choices are retained. When a capped SNR target is missed, the encoder can measure missing quantization steps and redistribute bytes. JSON `partial_snr_capped` means SNR improved but remains below target.
+**1.2.0 refresh** CPU metering now defaults to 8 workers per track (range 1–16, `--workers`). Saved GUI choices are retained. When a capped SNR target is missed, the encoder can measure missing quantization steps and redistribute bytes. JSON `partial_snr_capped` means SNR improved but remains below target.
 
 **1.2.0** When a bitrate cap prevents the first whole-track SNR allocation from meeting its target, FlatFLAC now searches the measured FLAC packets again. This applies to the CPU backend. Run with --snr or --auto plus --max-bitrate. The JSON reason snr_recovered means that another allocation met the target without increasing the capped audio size. If no guarded solution is found, the bitrate ceiling still takes priority. Explicit bitrate mode, uncapped SNR and --no-gpu-refine keep their previous allocation paths.
 

@@ -1,8 +1,8 @@
 # FlatFLAC
 
-**1.2.0 (S24)** CPU と精密 GPU の固定ビットレートモードで探索下限に集中した場合、細かい量子化候補を追加します。サイズを増やさず、重み付き誤差と総二乗誤差を減らし、内部ブロックの平均と P01、P10 を維持する場合だけ採用します。処理時間が延びる場合があります。SNR モードは従来通りです。
+**FlatFLAC 1.2.0** エンコード効率を高めるため、自動選択は単一ファイルでも一括処理でも Vulkan と精密化を優先し、初期化できない場合は CPU を使います。基準測定には --backend cpu を指定してください。固定ビットレートの追加探索は既定で有効です。--no-gap-retry または GUI で無効にできます。SNR モードには影響しません。
 
-**1.2.0 更新（S20）** 曲ごとの CPU 計測スレッド数は既定で 8 です。`--workers` で 1～16 を指定できます。GUI の保存済み設定は維持されます。ビットレート上限で SNR 目標に届かない場合は、量子化候補を追加計測して再配分します。`partial_snr_capped` は改善後も目標未達であることを示します。GPU 精密化で上限を超えた場合も追加計測して再試行します。
+**1.2.0 更新** 曲ごとの CPU 計測スレッド数は既定で 8 です。`--workers` で 1～16 を指定できます。GUI の保存済み設定は維持されます。ビットレート上限で SNR 目標に届かない場合は、量子化候補を追加計測して再配分します。`partial_snr_capped` は改善後も目標未達であることを示します。GPU 精密化で上限を超えた場合も追加計測して再試行します。
 
 **1.2.0** --snr または --auto と --max-bitrate を併用して目標 SNR に届かない場合、CPU と GPU（Vulkan、OpenCL の精密化あり）で測定済みの FLAC フレームを再配分します。JSON の snr_recovered は上限内で目標を達成したことを示します。条件を満たせない場合はビットレート上限を優先します。
 
@@ -31,7 +31,7 @@
 
 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.2.0) からビルド済みバイナリを入手できます：
 - **Windows x64** · `FlatFLAC-1.2.0-win64.zip` — ZIP をすべて展開し、`FlatFLAC-GUI.exe` を起動します。CLI は `flatflac.exe` です。
-- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-3_amd64.deb` — アプリメニューから FlatFLAC を開くか、`flatflac-gui` を実行します。
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-4_amd64.deb` — アプリメニューから FlatFLAC を開くか、`flatflac-gui` を実行します。
 
 ```sh
 # 単一ファイル（タグ・ReplayGain・ジャケット・SEEKTABLE を自動保持）
@@ -48,7 +48,7 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 |---|---|---|---|
 | `--auto` / `--snr` | 曲全体の全帯域 SNR 下限、dB（デコード後 `float64` 検証） | `compact` (45 dB) / `balanced` (55 dB) / `quality` (65 dB) / 任意 `> 0`、`--max-bitrate` 上限併用可 | 最小ファイル選択；完全無損失・無音は `exact=true, snr_db=null` |
 | `--bitrate` | 曲全体の平均ビットレート上限、10 進 kbps | `> 0`（`--snr`/`--auto` と排他） | 無損失優先；不可能時は未出力で終了コード `3` |
-| `--backend` | R-D 推定バックエンド（`--device <idx>`, `--no-gpu-refine`） | `auto`（既定）, `cpu`, `vulkan`, `opencl` | `auto` は `< 30 s` で CPU、長尺/一括で Vulkan → OpenCL → CPU；GPU は既定で `--gpu-refine` 有効、`--no-gpu-refine` 検証失敗時は `--gpu-refine` → `--backend cpu` へ自動フォールバック |
+| `--backend` | R-D 推定バックエンド（`--device <idx>`, `--no-gpu-refine`） | `auto`（既定）, `cpu`, `vulkan`, `opencl` | Vulkan + refine → CPU |
 | 一括・安全 | `-r`, `-j N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--force`, `--dry-run`, `--json` | `stdout` は音声（`-o -`）または JSON/NDJSON のみ | `0` 成功、`2` 引数/形式/再圧縮ガード、`3` 予算不可、`4` I/O・中断、`5` 一括部分失敗 |
 
 **入出力仕様：** 44.1 / 48 / 96 kHz の 16/24-bit モノラル・ステレオ FLAC/WAV/AIFF に対応（非対応形式は終了コード `2` と `ffmpeg` パイプ例を表示）。`<name>.flac.flatflac.tmp` へ原子書き込みし `flac -s -t` で検証、既処理ファイル（タグ一致またはフレーム間で変動する `wasted_bits > 0`；16-in-24 等の定数パディング無損失音源は誤検知しません）の再圧縮を自動防止（`--force` で解除）。

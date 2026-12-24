@@ -84,8 +84,7 @@ def create_backend(
 ) -> RdEstimatorBackend:
     """Select an R-D estimator backend.
 
-    In 'auto' mode: short single files (< 30 s) stay on CPU to avoid GPU init overhead;
-    longer files or batch runs try Vulkan -> OpenCL -> CPU fallback seamlessly.
+    Automatic selection prefers Vulkan for every input and falls back to CPU.
     """
     norm = (name or "auto").lower()
     if norm == "cpu":
@@ -95,14 +94,10 @@ def create_backend(
     if norm == "opencl":
         return OpenClRdBackend(device)
     if norm == "auto":
-        if not batch and duration_s < 30.0:
+        try:
+            return VulkanRdBackend(device)
+        except Exception:
             return CpuRdBackend("rust")
-        for cls in (VulkanRdBackend, OpenClRdBackend):
-            try:
-                return cls(device)
-            except Exception:
-                continue
-        return CpuRdBackend("rust")
     raise ValueError(f"Unknown backend: {name} (expected auto|cpu|vulkan|opencl)")
 
 
@@ -716,6 +711,7 @@ def encode_v11(
     device: int = 0,
     batch: bool = False,
     gpu_refine: bool = True,
+    gap_retry: bool = True,
     trace: Optional[list] = None,
 ) -> tuple[bytes, dict]:
     """Unified v1.1 encoder supporting deterministic CPU and Vulkan/OpenCL GPU hybrid estimation."""
@@ -791,7 +787,7 @@ def encode_v11(
                 sel_kf, _, _, res_f = _gpu_calibrate_and_refine(
                     table, opts, unique, est_rates, gpu_mse, bitrate=bitrate,
                 )
-                retry = _repair_bitrate_gap(table, opts, sel_kf, budget)
+                retry = _repair_bitrate_gap(table, opts, sel_kf, budget) if gap_retry else None
                 if retry is not None:
                     sel_kf, res_f = retry
                 buf, _, flens = table.assemble_selection(sel_kf)
@@ -821,7 +817,7 @@ def encode_v11(
             # Tight budget edge: fall through to deterministic CPU exact metering!
             backend = CpuRdBackend("rust")
 
-        # Deterministic CPU path (exact v1.0.0 parity on stereo!)
+        # Deterministic CPU path
         raw4096, fl4096, _ = _encode_lossless_with_lengths(x, fs, b, block=4096)
         if budget >= len(raw4096):
             raw2048, fl2048, _ = _encode_lossless_with_lengths(x, fs, b, block=2048)
@@ -879,7 +875,7 @@ def encode_v11(
                 reason = "rescued"
 
         if not res['infeasible'] and not res.get('exact'):
-            retry = _repair_bitrate_gap(table, opts, selected, budget)
+            retry = _repair_bitrate_gap(table, opts, selected, budget) if gap_retry else None
             if retry is not None:
                 selected, res = retry
                 reason = 'rescued'

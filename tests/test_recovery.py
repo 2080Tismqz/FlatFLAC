@@ -47,3 +47,18 @@ class GapTests(unittest.TestCase):
         from src.v11_engine import _gap_rows
         for b,k in [(16,2),(24,8)]:
             self.assertIsNone(_gap_rows(np.array([[0],[k]]),np.array([k]),np.array([10]),b,False))
+
+    def test_auto_prefers_vulkan_for_all_lengths(self):
+        from unittest.mock import patch
+        from src import v11_engine as eng
+        with patch.object(eng, 'VulkanRdBackend') as vk:
+            for seconds, batch in [(1, False), (60, False), (1, True)]:
+                self.assertIs(eng.create_backend(duration_s=seconds, batch=batch), vk.return_value)
+        with patch.object(eng, 'VulkanRdBackend', side_effect=RuntimeError), patch.object(eng, 'CpuRdBackend') as cpu:
+            self.assertIs(eng.create_backend(), cpu.return_value)
+
+    def test_retry_and_refinement_defaults(self):
+        from inspect import signature
+        from src.v11_engine import encode_v11
+        for k in ('gap_retry', 'gpu_refine'):
+            self.assertIs(signature(encode_v11).parameters[k].default, True)

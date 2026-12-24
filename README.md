@@ -1,8 +1,8 @@
 # FlatFLAC
 
-**1.2.0 (S24)** Fixed bitrate on CPU and refined GPU now probes missing low quantization indices when many frames hit the search edge. A replacement must use no extra bytes, reduce both weighted and total squared error, and preserve internal mean, P01 and P10 block scores. This can add encoding work. Individual frames can still regress. SNR mode is unchanged.
+**FlatFLAC 1.2.0** For encoding efficiency, the default is Vulkan with refinement (Vulkan-refine) for both single files and batches, falling back to CPU if Vulkan cannot initialize. For the paper baseline use --backend cpu --no-metadata --no-encoder-tag with the same source and bitrate. OpenCL remains available explicitly. Fixed-rate retry is on by default. Use --no-gap-retry or clear Fixed-rate retry in the GUI to disable extra fine-scale probes on CPU and refined GPU. This switch does not affect SNR mode. Saved GUI preferences are respected.
 
-**1.2.0 refresh (S20)** CPU metering now defaults to 8 workers per track (range 1–16, `--workers`). Saved GUI choices are retained. When a capped SNR target is missed, the encoder can measure missing quantization steps and redistribute bytes. JSON `partial_snr_capped` means SNR improved but remains below target. Refined GPU encoding retries an over-budget selection with additional measured packets.
+**1.2.0 refresh** CPU metering now defaults to 8 workers per track (range 1–16, `--workers`). Saved GUI choices are retained. When a capped SNR target is missed, the encoder can measure missing quantization steps and redistribute bytes. JSON `partial_snr_capped` means SNR improved but remains below target. Refined GPU encoding retries an over-budget selection with additional measured packets.
 
 **1.2.0** When a bitrate cap prevents the first whole-track SNR allocation from meeting its target, FlatFLAC now searches the measured FLAC packets again. This applies to CPU, Vulkan and OpenCL with refinement. Run with --snr or --auto plus --max-bitrate. The JSON reason snr_recovered means that another allocation met the target without increasing the capped audio size. If no guarded solution is found, the bitrate ceiling still takes priority. Explicit bitrate mode, uncapped SNR and --no-gpu-refine keep their previous allocation paths.
 
@@ -31,7 +31,7 @@ Reduces stereo 16/24-bit FLAC file size by **42%–78%** vs. untagged `libFLAC -
 
 Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.2.0):
 - **Windows x64** · `FlatFLAC-1.2.0-win64.zip` — Extract the entire ZIP and open `FlatFLAC-GUI.exe`. Use `flatflac.exe` for the CLI.
-- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-3_amd64.deb` — Open FlatFLAC from the applications menu or run `flatflac-gui`.
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-4_amd64.deb` — Open FlatFLAC from the applications menu or run `flatflac-gui`.
 
 ```sh
 # Single file (preserves tags, ReplayGain, cover art, rebuilt SEEKTABLE)
@@ -48,7 +48,7 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 |---|---|---|---|
 | `--auto` / `--snr` | Whole-track full-band SNR floor in dB (`float64` decode-verified) | `compact` (45 dB), `balanced` (55 dB), `quality` (65 dB), or custom `> 0`; optional `--max-bitrate <kbps>` cap | Selects smallest valid file; lossless/silence reports `exact=true, snr_db=null` |
 | `--bitrate` | Whole-file average ceiling in decimal kbps (`bytes <= round(kbps * 125 * frames / sr)`) | `> 0` (mutually exclusive with `--snr`/`--auto`) | Prefers lossless if within budget; exits `3` without writing if infeasible |
-| `--backend` | R-D table estimator backend (`--device <idx>`, `--no-gpu-refine`) | `auto` (default), `cpu`, `vulkan`, `opencl` | `auto` uses CPU for clips `< 30 s`, Vulkan → OpenCL → CPU for longer tracks / batch runs; `--gpu-refine` is ON by default; if `--no-gpu-refine` fails post-decode SNR check, warns on `stderr` and auto-falls back to `--gpu-refine` → `--backend cpu` |
+| `--backend` | R-D table estimator backend (`--device <idx>`, `--no-gpu-refine`) | `auto` (default), `cpu`, `vulkan`, `opencl` | Vulkan + refine → CPU |
 | Batch & Scripting | `-r`, `-j N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--force`, `--dry-run`, `--json` | `stdout` emits only audio (`-o -`) or JSON/NDJSON; logs go to `stderr` | Exit codes: `0` ok, `2` bad args/format/recompression guard, `3` infeasible/RDO fail, `4` I/O or signal, `5` partial batch |
 
 **I/O Contract:** Natively supports 16/24-bit mono/stereo FLAC, WAV, and AIFF at 44.1 / 48 / 96 kHz (unsupported formats such as ALAC, WavPack, 32-bit float, >2ch, or 192 kHz exit `2` with a ready-to-copy `ffmpeg` pipe command). Writes atomically via `<name>.flac.flatflac.tmp`, verifies via `flac -s -t` by default (`--verify`), cleans temp files on `SIGINT`/`SIGTERM`, copies FLAC metadata/cover art while writing `ENCODER` / `ENCODER_ORIG`, and blocks accidental recompression of prior FlatFLAC/lossyWAV files (matching `ENCODER` tag or frame-varying `wasted_bits > 0`; constant-padded 16-in-24/20-in-24 lossless masters are never flagged) unless `--force` is passed.

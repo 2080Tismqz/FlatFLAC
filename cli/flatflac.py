@@ -318,6 +318,7 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
             device=args.device,
             batch=is_batch,
             gpu_refine=req_refine,
+            gap_retry=getattr(args, "gap_retry", True),
             trace=trace,
         )
         raw_audio_bytes = len(raw_buf)
@@ -434,6 +435,7 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
         backend=eng["backend"],
         device=eng["device_name"],
         gpu_refine=bool(eng.get("gpu_refine", False)),
+        gap_retry_enabled=bool(args.bitrate is not None and getattr(args, "gap_retry", True)),
         bytes=len(buf),
         audio_bytes=audio_bytes,
         orig_bytes=orig_bytes,
@@ -467,9 +469,10 @@ def run(args) -> dict:
         auto=getattr(args, "auto", None),
         max_bitrate=getattr(args, "max_bitrate", None),
         workers=getattr(args, "workers", 8),
-        backend=getattr(args, "backend", "cpu"),
+        backend=getattr(args, "backend", "auto"),
         device=getattr(args, "device", 0),
         gpu_refine=getattr(args, "gpu_refine", True),
+        gap_retry=getattr(args, "gap_retry", True),
         recursive=getattr(args, "recursive", False),
         jobs=getattr(args, "jobs", 1),
         skip_existing=getattr(args, "skip_existing", False),
@@ -538,9 +541,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-encoder-tag", action="store_true", help="Do not write ENCODER / ENCODER_ORIG tags")
 
     portable = (Path(__file__).parent / "PORTABLE.md").is_file() and (Path(__file__).parent / "src/native_bridge.py").is_file()
-    p.add_argument("--backend", choices=["auto", "cpu"] if portable else ["auto", "cpu", "vulkan", "opencl"], default="auto", help="R-D estimator backend (default: auto)")
+    p.add_argument("--backend", choices=["auto", "cpu"] if portable else ["auto", "cpu", "vulkan", "opencl"], default="cpu" if portable else "auto", help="CPU only" if portable else "Default: auto (Vulkan with refinement, CPU fallback). OpenCL is opt-in.")
     p.add_argument("--device", type=int, default=0, help="GPU device index for vulkan/opencl backend (default: 0)")
-    p.add_argument("--gpu-refine", action=argparse.BooleanOptionalAction, default=True, help="Calibrate & sparse-refine GPU boundary frames with libFLAC -8 (default: on; <0.05%% gap vs CPU)")
+    p.add_argument("--gap-retry", action=argparse.BooleanOptionalAction, default=True, help="Probe missing fine scales for fixed bitrate on CPU or refined GPU (default: on)")
+    p.add_argument("--gpu-refine", action=argparse.BooleanOptionalAction, default=True, help="Calibrate & sparse-refine GPU boundary frames with libFLAC -8 (default: on)")
     p.add_argument("--workers", type=int, choices=range(1, 17), default=8, help="CPU libFLAC metering threads per track (1..16, default: 8)")
 
     p.add_argument("--json", action="store_true", help="Emit JSON (or NDJSON in batch mode) to stdout")

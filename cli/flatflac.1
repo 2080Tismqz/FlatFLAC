@@ -34,7 +34,10 @@ Calibrated SNR floor: \fBcompact\fR (45 dB), \fBbalanced\fR (55 dB), or \fBquali
 If the first allocation misses the whole-track SNR target, CPU and refined GPU paths retry using measured packets. The cap takes priority if no acceptable fit is found. Upper bitrate cap combined with \fB\-\-snr\fR or \fB\-\-auto\fR.
 .TP
 .BI \-\-backend " auto|cpu|vulkan|opencl"
-R-D estimation backend (default \fBauto\fR; use \fBcpu\fR for bit-exact cross-platform reproducibility).
+Automatic selection prefers refined Vulkan for singles and batches, with CPU fallback. Select cpu for the reference path.
+.TP
+.B \-\-gap\-retry ", " \-\-no\-gap\-retry
+Probe finer quantization levels in fixed bitrate mode on CPU or refined GPU. Enabled by default. SNR mode is unchanged.
 .TP
 .B \-\-gpu\-refine ", " \-\-no\-gpu\-refine
 Enable (default) or disable Top-3 affine-calibrated sparse CPU refinement on GPU backends. Default mode matches CPU bitrate within 0.00%–0.04%; \fB\-\-no\-gpu\-refine\fR maximizes raw GPU throughput and automatically falls back to \fB\-\-gpu\-refine\fR (then \fB\-\-backend cpu\fR) if post-decode float64 SNR verification fails.

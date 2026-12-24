@@ -1,8 +1,8 @@
 # FlatFLAC
 
-**1.2.0 (S24)** CPU 与精修 GPU 的定码率模式会在大量帧触及搜索下界时补测较细的量化档。仅在字节数不增加、加权及总平方误差均降低、内部块均值与 P01、P10 均不退步时采用。编码可能变慢，个别帧仍可能退步。定 SNR 模式沿用原逻辑。
+**FlatFLAC 1.2.0** 为提高编码效率，单文件和批处理默认优先使用 Vulkan 精修（Vulkan-refine），初始化失败回退 CPU。可显式选择 OpenCL，论文基准请用 --backend cpu --no-metadata --no-encoder-tag 及相同输入和码率。定码率补搜默认开启，可用 --no-gap-retry 或取消 GUI 的“定码率补搜”关闭。定 SNR 模式不受此开关影响。保留已保存的 GUI 设置。
 
-**1.2.0 更新（S20）** 每首歌的 CPU 探测线程默认 8，可用 `--workers` 设置 1 至 16，GUI 保留已保存的选择。整曲 SNR 受码率上限约束时，编码器会尝试补测缺失的量化档位并重新分配字节。JSON 中的 `partial_snr_capped` 表示 SNR 有改善但仍未达标。GPU 精修超预算时会补测候选并重试。
+**1.2.0 更新** 每首歌的 CPU 探测线程默认 8，可用 `--workers` 设置 1 至 16，GUI 保留已保存的选择。整曲 SNR 受码率上限约束时，编码器会尝试补测缺失的量化档位并重新分配字节。JSON 中的 `partial_snr_capped` 表示 SNR 有改善但仍未达标。GPU 精修超预算时会补测候选并重试。
 
 **1.2.0** 使用 --snr 或 --auto 配合 --max-bitrate 时，若首次分配未达到整曲 SNR 目标，CPU、Vulkan 和 OpenCL 精修路径会在已实测的 FLAC 帧包中重新分配。JSON 中的 snr_recovered 表示在不增加封顶音频大小的前提下达标。未找到满足保护条件的解时，仍优先遵守码率上限。单独指定码率、未封顶的 SNR 及关闭 GPU 精修时沿用原分配逻辑。
 
@@ -31,7 +31,7 @@
 
 从 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.2.0) 获取预编译发行版：
 - **Windows x64** · `FlatFLAC-1.2.0-win64.zip` — 完整解压后双击 `FlatFLAC-GUI.exe`。命令行使用 `flatflac.exe`。
-- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-3_amd64.deb` — 从应用菜单打开 FlatFLAC，或运行 `flatflac-gui`。
+- **Debian 12 (amd64)** · `sudo apt install ./flatflac_1.2.0-4_amd64.deb` — 从应用菜单打开 FlatFLAC，或运行 `flatflac-gui`。
 
 ```sh
 # 单文件处理（自动搬运标签、ReplayGain、封面并重建合法 SEEKTABLE）
@@ -48,7 +48,7 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 |---|---|---|---|
 | `--auto` / `--snr` | 整曲全频 SNR 下限，单位 dB（解码流 `float64` 实算校验） | `compact` (45 dB)、`balanced` (55 dB)、`quality` (65 dB) 或自定义 `> 0`；可配 `--max-bitrate` 封顶 | 选最小达标文件；精确无损/静音上报 `exact=true, snr_db=null` |
 | `--bitrate` | 整曲平均码率上限，十进制 kbps（`bytes <= round(kbps * 125 * frames / sr)`） | `> 0`（与 `--snr`/`--auto` 互斥） | 无损在预算内优先无损；不可行退出 `3` 且不落盘 |
-| `--backend` | R-D 估算后端（`--device <idx>`、`--no-gpu-refine`） | `auto`（默认）、`cpu`、`vulkan`、`opencl` | `auto` 短曲 `< 30 s` 走 CPU，长曲/批量自动依次尝试 Vulkan → OpenCL → CPU；GPU 默认开启 `--gpu-refine`；若 `--no-gpu-refine` 解码后 SNR 复核未达标，打印警告并自动回退 `--gpu-refine` → `--backend cpu` |
+| `--backend` | R-D 估算后端（`--device <idx>`、`--no-gpu-refine`） | `auto`（默认）、`cpu`、`vulkan`、`opencl` | Vulkan + refine → CPU |
 | 批处理与脚本 | `-r`、`-j N`、`--skip-existing`、`--keep-smaller`、`--in-place`、`--no-metadata`、`--force`、`--dry-run`、`--json` | `stdout` 仅输出音频（`-o -`）或 JSON/NDJSON；进度/日志走 `stderr` | 退出码：`0` 成功、`2` 参数/格式/防二次压缩拦截、`3` 预算/RDO 失败、`4` I/O 或信号中断、`5` 批量部分失败 |
 
 **输入输出边界（Contract）：** 原生支持 44.1 / 48 / 96 kHz 的 16/24-bit 单声道/立体声 FLAC、WAV、AIFF（遇到 ALAC、WavPack、32-bit float、多声道或 192 kHz 直接退出 `2` 并在 `stderr` 打印可直接复制的 `ffmpeg` 管道转码命令）。永远先写 `<name>.flac.flatflac.tmp` 经 `flac -s -t` 校验后原子替换；捕获 `SIGINT`/`SIGTERM` 自动清理残留临时文件；默认完整搬运元数据/封面并写入 `ENCODER`（原值保留至 `ENCODER_ORIG`），检测到已处理标签或帧间变化的 `wasted_bits > 0`（`min_wb != max_wb`，16-in-24 / 20-in-24 常量零填充无损盘绝不误报）时默认拦截二次压缩（需 `--force` 放行）。

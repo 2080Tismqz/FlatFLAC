@@ -495,7 +495,7 @@ class FlatFLACWindow(QMainWindow):
         self.lbl_backend = QLabel()
         self.cmb_backend = QComboBox()
         for val in (("cpu",) if PORTABLE else ("auto", "vulkan", "opencl", "cpu")):
-            self.cmb_backend.addItem(val, val)
+            self.cmb_backend.addItem("Auto (Vulkan / CPU)" if val == "auto" else val, val)
         self.cmb_backend.currentIndexChanged.connect(self._sync_mode_controls)
 
         self.lbl_device = QLabel()
@@ -511,7 +511,7 @@ class FlatFLACWindow(QMainWindow):
 
         self.chk_gpu_refine = QCheckBox()
         self.chk_gpu_refine.setChecked(True)
-        self.chk_gpu_refine.toggled.connect(self._update_cmd_preview)
+        self.chk_gpu_refine.toggled.connect(self._sync_mode_controls)
 
         basic_grid.addWidget(self.lbl_backend, 0, 2)
         basic_grid.addWidget(self.cmb_backend, 0, 3)
@@ -520,6 +520,10 @@ class FlatFLACWindow(QMainWindow):
         basic_grid.addWidget(self.lbl_workers, 2, 2)
         basic_grid.addWidget(self.spn_workers, 2, 3)
         basic_grid.addWidget(self.chk_gpu_refine, 3, 2, 1, 2)
+        self.chk_gap_retry = QCheckBox()
+        self.chk_gap_retry.setChecked(True)
+        self.chk_gap_retry.toggled.connect(self._update_cmd_preview)
+        basic_grid.addWidget(self.chk_gap_retry, 4, 2, 1, 2)
         basic_grid.setColumnStretch(1, 1)
         basic_grid.setColumnStretch(3, 1)
 
@@ -706,6 +710,8 @@ class FlatFLACWindow(QMainWindow):
         self.lbl_backend.setText(self._tr("加速后端", "Backend"))
         self.lbl_device.setText(self._tr("GPU 编号", "GPU Index"))
         self.lbl_workers.setText(self._tr("CPU 探测线程", "CPU Workers"))
+        self.chk_gap_retry.setText(self._tr("定码率补搜", "Fixed-rate retry"))
+        self.chk_gap_retry.setToolTip(self._tr("CPU 与精修 GPU 补测较细量化档。", "Probe finer scales on CPU or refined GPU."))
         self.chk_gpu_refine.setText(self._tr("GPU 边界精修", "GPU boundary refinement"))
 
         self.chk_recursive.setText(self._tr("递归子目录", "Recursive"))
@@ -782,6 +788,7 @@ class FlatFLACWindow(QMainWindow):
         gpu_possible = backend in ("auto", "vulkan", "opencl")
         self.spn_device.setEnabled(gpu_possible)
         self.chk_gpu_refine.setEnabled(gpu_possible)
+        self.chk_gap_retry.setEnabled(self.rb_bitrate.isChecked() and (not gpu_possible or backend == "auto" or self.chk_gpu_refine.isChecked()))
 
         self._update_hint()
         self._on_input_changed()
@@ -864,6 +871,8 @@ class FlatFLACWindow(QMainWindow):
             args.append("--no-encoder-tag")
 
         backend = self.cmb_backend.currentData()
+        if self.rb_bitrate.isChecked() and not self.chk_gap_retry.isChecked():
+            args.append("--no-gap-retry")
         if backend != "auto":
             args.extend(["--backend", backend])
         if backend in ("auto", "vulkan", "opencl") and self.spn_device.value() != 0:
@@ -967,6 +976,7 @@ class FlatFLACWindow(QMainWindow):
         s.setValue("backend", self.cmb_backend.currentData())
         s.setValue("device", self.spn_device.value())
         s.setValue("workers", self.spn_workers.value())
+        s.setValue("gap_retry", self.chk_gap_retry.isChecked())
         s.setValue("gpu_refine", self.chk_gpu_refine.isChecked())
         s.setValue("recursive", self.chk_recursive.isChecked())
         s.setValue("jobs", self.spn_jobs.value())
@@ -998,6 +1008,7 @@ class FlatFLACWindow(QMainWindow):
             self.cmb_backend.setCurrentIndex(bidx)
         self.spn_device.setValue(int(s.value("device", 0)))
         self.spn_workers.setValue(int(s.value("workers", 8)))
+        self.chk_gap_retry.setChecked(str(s.value("gap_retry", "true")).lower() == "true")
         self.chk_gpu_refine.setChecked(str(s.value("gpu_refine", "true")).lower() == "true")
         self.chk_recursive.setChecked(str(s.value("recursive", "false")).lower() == "true")
         self.spn_jobs.setValue(int(s.value("jobs", 1)))
