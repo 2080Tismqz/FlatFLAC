@@ -7,8 +7,8 @@ from src.flat_lattice import read_pcm,choose_lagrangian,encode_with_fallback,ROO
 from src.flac_pack import packets,setup as init_flac
 from src.lattice_policy import propose
 from src.native_bridge import setup,render,rust_render
-def encode_pcm(x,fs,b,target,backend='rust',workers=3,post=None,reuse=False):
-    if fs not in (44100,48000) or not 1<=workers<=4:raise ValueError('Use 44.1/48 kHz and 1 to 4 workers')
+def encode_pcm(x,fs,b,target,backend='rust',workers=8,post=None,reuse=False):
+    if fs not in (44100,48000) or not 1<=workers<=16:raise ValueError('Use 44.1/48 kHz and 1 to 16 workers')
     init_flac()
     engine={'rust':rust_render,'c':render}[backend]
     a,cap,sig=setup(x,b)
@@ -79,7 +79,7 @@ def encode_pcm(x,fs,b,target,backend='rust',workers=3,post=None,reuse=False):
     return buf,dict(kbps=len(buf)*fs/125/n,bytes=len(buf),fallback=fb,
         infeasible=len(buf)>round(target*125*n/fs),minimum_tried_kbps=min(original,res['min_achievable_bytes'])*fs/125/n,
         ms_overflow=ov,bias=bias,pilots=len(calls),meter_passes=len(calls)+len(pending)+extra.get('extra_passes',0),backend=backend,**extra)
-def encode(source,out,target=440,backend='rust',workers=3,post=None,reuse=False):
+def encode(source,out,target=440,backend='rust',workers=8,post=None,reuse=False):
     if out.exists() or out.suffix.lower()!='.flac':raise ValueError('Choose a new .flac file')
     start=time.perf_counter()
     x,fs,b=read_pcm(source)
@@ -96,6 +96,6 @@ if __name__=='__main__':
     parser.add_argument('source',type=Path);parser.add_argument('out',type=Path)
     parser.add_argument('--target',type=float,default=440)
     parser.add_argument('--backend',choices=['rust','c'],default='rust')
-    parser.add_argument('--workers',type=int,default=3)
+    parser.add_argument('--workers',type=int,choices=range(1,17),default=8)
     args=parser.parse_args()
     print(json.dumps(encode(**vars(args))))

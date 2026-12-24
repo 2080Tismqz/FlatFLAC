@@ -29,9 +29,9 @@ def rescue(a,cap,sig,y,selected,choice,k,mask,rates,mse,res,n,fs,b,h,engine):
         selected_cap=int(hit.sum()),changed_frames=int(np.sum(keys!=selected)),final_overflow=ov,
         cost_ratio=float(new['cost']/res['cost']))
 
-def encode_track(source,out,target=440,prefer_lossless=False,workers=3):
+def encode_track(source,out,target=440,prefer_lossless=False,workers=8):
     if out.exists() or out.suffix.lower()!='.flac':raise ValueError('Choose a new .flac path')
-    if not np.isfinite(target) or target<=0 or workers not in range(1,5):raise ValueError('Invalid target or worker count')
+    if not np.isfinite(target) or target<=0 or workers not in range(1,17):raise ValueError('Invalid target or worker count')
     start=time.perf_counter()
     x,fs,b=read_pcm(source)
     if fs not in (44100,48000):raise ValueError('Expected 44.1 or 48 kHz')
@@ -71,5 +71,5 @@ if __name__=='__main__':
     p.add_argument('source',type=Path);p.add_argument('out',type=Path)
     p.add_argument('--target',type=float,default=440)
     p.add_argument('--prefer-lossless',action='store_true',help='Permit exceeding target at >=90 percent of lossless -8/4096 rate')
-    p.add_argument('--workers',type=int,default=3)
+    p.add_argument('--workers',type=int,choices=range(1,17),default=8)
     print(json.dumps(encode_track(**vars(p.parse_args()))))

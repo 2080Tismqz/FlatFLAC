@@ -505,8 +505,8 @@ class FlatFLACWindow(QMainWindow):
 
         self.lbl_workers = QLabel()
         self.spn_workers = QSpinBox()
-        self.spn_workers.setRange(1, 4)
-        self.spn_workers.setValue(3)
+        self.spn_workers.setRange(1, 16)
+        self.spn_workers.setValue(8)
         self.spn_workers.valueChanged.connect(self._update_cmd_preview)
 
         self.chk_gpu_refine = QCheckBox()
@@ -870,7 +870,7 @@ class FlatFLACWindow(QMainWindow):
             args.extend(["--device", str(self.spn_device.value())])
         if backend in ("auto", "vulkan", "opencl") and not self.chk_gpu_refine.isChecked():
             args.append("--no-gpu-refine")
-        if self.spn_workers.value() != 3:
+        if self.spn_workers.value() != 8:
             args.extend(["--workers", str(self.spn_workers.value())])
 
         if for_preview:
@@ -997,7 +997,7 @@ class FlatFLACWindow(QMainWindow):
         if bidx >= 0:
             self.cmb_backend.setCurrentIndex(bidx)
         self.spn_device.setValue(int(s.value("device", 0)))
-        self.spn_workers.setValue(int(s.value("workers", 3)))
+        self.spn_workers.setValue(int(s.value("workers", 8)))
         self.chk_gpu_refine.setChecked(str(s.value("gpu_refine", "true")).lower() == "true")
         self.chk_recursive.setChecked(str(s.value("recursive", "false")).lower() == "true")
         self.spn_jobs.setValue(int(s.value("jobs", 1)))

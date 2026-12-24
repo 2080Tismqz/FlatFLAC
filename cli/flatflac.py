@@ -466,7 +466,7 @@ def run(args) -> dict:
         snr=getattr(args, "snr", None),
         auto=getattr(args, "auto", None),
         max_bitrate=getattr(args, "max_bitrate", None),
-        workers=getattr(args, "workers", 3),
+        workers=getattr(args, "workers", 8),
         backend=getattr(args, "backend", "cpu"),
         device=getattr(args, "device", 0),
         gpu_refine=getattr(args, "gpu_refine", True),
@@ -541,7 +541,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--backend", choices=["auto", "cpu"] if portable else ["auto", "cpu", "vulkan", "opencl"], default="auto", help="R-D estimator backend (default: auto)")
     p.add_argument("--device", type=int, default=0, help="GPU device index for vulkan/opencl backend (default: 0)")
     p.add_argument("--gpu-refine", action=argparse.BooleanOptionalAction, default=True, help="Calibrate & sparse-refine GPU boundary frames with libFLAC -8 (default: on; <0.05%% gap vs CPU)")
-    p.add_argument("--workers", type=int, choices=range(1, 5), default=3, help="CPU libFLAC metering threads per track (1..4, default: 3)")
+    p.add_argument("--workers", type=int, choices=range(1, 17), default=8, help="CPU libFLAC metering threads per track (1..16, default: 8)")
 
     p.add_argument("--json", action="store_true", help="Emit JSON (or NDJSON in batch mode) to stdout")
     p.add_argument("--trace", action="store_true", help="Include search probe trace in JSON")

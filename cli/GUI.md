@@ -1,11 +1,13 @@
 # FlatFLAC 1.2.0
 
+**1.2.0 refresh (S20)** CPU metering now defaults to 8 workers per track (range 1–16, `--workers`). Saved GUI choices are retained. When a capped SNR target is missed, the encoder can measure missing quantization steps and redistribute bytes. JSON `partial_snr_capped` means SNR improved but remains below target. Refined GPU encoding retries an over-budget selection with additional measured packets.
+
 **1.2.0** When a bitrate cap prevents the first whole-track SNR allocation from meeting its target, FlatFLAC now searches the measured FLAC packets again. This applies to CPU, Vulkan and OpenCL with refinement. Run with --snr or --auto plus --max-bitrate. The JSON reason snr_recovered means that another allocation met the target without increasing the capped audio size. If no guarded solution is found, the bitrate ceiling still takes priority. Explicit bitrate mode, uncapped SNR and --no-gpu-refine keep their previous allocation paths.
 
 The bundled CLI is version 1.2.0. Input rates are 44.1, 48 and 96 kHz. Encoding is lossy.
 
 Windows x64: extract the entire ZIP, then open FlatFLAC-GUI.exe. The runtime is included.
-Debian 12 amd64: install the local file with sudo apt install ./flatflac_1.2.0-1_amd64.deb
+Debian 12 amd64: install the local file with sudo apt install ./flatflac_1.2.0-2_amd64.deb
 Launch FlatFLAC from the desktop menu or run flatflac-gui. The flatflac CLI remains available.
 This build upgrades the existing flatflac package. Keep your original audio.
 

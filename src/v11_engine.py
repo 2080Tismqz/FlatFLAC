@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from src.s20 import extra, improve
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 import numpy as np
@@ -108,7 +109,7 @@ def create_backend(
 class FrameRDTable:
     """Cross-probe persistent cache for (frame_idx, k) -> (rate_bytes, mse_4, packet_bytes)."""
 
-    def __init__(self, x: np.ndarray, fs: int, b: int, backend: RdEstimatorBackend, workers: int = 3):
+    def __init__(self, x: np.ndarray, fs: int, b: int, backend: RdEstimatorBackend, workers: int = 8):
         init_flac()
         self.x = x
         self.fs = fs
@@ -644,7 +645,7 @@ def encode_v11(
     bitrate: Optional[float] = None,
     snr: Optional[float] = None,
     max_bitrate: Optional[float] = None,
-    workers: int = 3,
+    workers: int = 8,
     backend_name: str = "auto",
     device: int = 0,
     batch: bool = False,
@@ -656,8 +657,8 @@ def encode_v11(
         raise ValueError("Expected 44100, 48000 or 96000 Hz PCM")
     if b not in (16, 24) or x.ndim != 2 or x.shape[1] not in (1, 2):
         raise ValueError("Expected mono or stereo 16/24-bit PCM")
-    if not 1 <= workers <= 4:
-        raise ValueError("Workers must be 1..4")
+    if not 1 <= workers <= 16:
+        raise ValueError("Workers must be 1..16")
 
     n = len(x)
     dur_s = n / fs
@@ -851,6 +852,31 @@ def encode_v11(
                 table, opts, unique, est_rates, gpu_mse,
                 goal_db=snr, max_bytes=max_bytes,
             )
+            if max_bytes is not None:
+                over = sres["total_bytes"] > max_bytes
+                if over or sres.get("capped"):
+                    q = extra(opts, unique, sel_kf, table.cap, table.mono)
+                    if over:
+                        top = np.max(np.where(unique & (opts < 2 * table.cap), opts, 0), axis=0)
+                        step = 2 if table.mono else 1
+                        q = np.stack([np.minimum(top+i*step, 2*table.cap) for i in range(5)]
+                                     + [2*table.cap, np.zeros_like(table.cap)])
+                    if q is not None:
+                        table.meter_matrix(q)
+                    grid, valid, sizes, mse = table.build_full_cached_grid()
+                    if over:
+                        sel_kf, sres = solve_snr_lagrangian(
+                            grid, valid, sizes, mse, table.sig_f32d, table.total_sig_norm,
+                            table.header_bytes, snr, max_bytes=max_bytes)
+                        if sres["total_bytes"] > max_bytes:
+                            raise BudgetError("No measured allocation fits the bitrate ceiling")
+                    if sres.get("capped"):
+                        retry = improve(grid, valid, sizes, mse, table.sig_f32d, table.total_sig_norm,
+                                        table.header_bytes, snr, sel_kf, table.mono)
+                        if retry and retry[1]["total_bytes"] <= min(max_bytes, sres["total_bytes"]):
+                            sel_kf, sres = retry
+                            sres["partial"] = sres["capped"]
+                            sres["recovered"] = sres["hit_goal"]
             buf, _, flens = table.assemble_selection(sel_kf)
             if trace is not None:
                 trace.append(dict(
@@ -889,6 +915,7 @@ def encode_v11(
         est_raw = int(est_rates[0].sum()) + 42
         bsz = 2048
         reason = (
+            "partial_snr_capped" if sres.get("partial") else
             "snr_recovered" if sres.get("recovered") else
             "max_bitrate_capped" if sres.get("capped")
             else ("lossless" if sres["exact"] else ("flatflac_gpu_refined" if gpu_refine else "flatflac_gpu"))
@@ -968,10 +995,24 @@ def encode_v11(
                               snr_db=sres["snr_db"], pass_snr=True,
                               libflac_passes=table.libflac_passes, recovered=True))
 
+    if recovered is None and sres.get("capped") and max_bytes is not None:
+        q = extra(full_opts, full_mask, sel_k, table.cap, table.mono)
+        if q is not None:
+            table.meter_matrix(q)
+            full_opts, full_mask, full_rates, full_errors = table.build_full_cached_grid()
+        retry = improve(full_opts, full_mask, full_rates, full_errors, table.sig_f32d,
+                        table.total_sig_norm, table.header_bytes, snr, sel_k, table.mono)
+        if retry and retry[1]["total_bytes"] <= min(max_bytes, sres["total_bytes"]):
+            sel_k, sres = retry
+            sres["partial"] = sres["capped"]
+            sres["recovered"] = sres["hit_goal"]
+
     orig2048_bytes = table.header_bytes + sum(table.rate_cache[j][0] for j in range(table.N))
     reason = "max_bitrate_capped" if sres.get("capped") else "flatflac"
-    if recovered is not None:
+    if recovered is not None or sres.get("recovered"):
         reason = "snr_recovered"
+    if sres.get("partial"):
+        reason = "partial_snr_capped"
     if sres["exact"] or sres["total_bytes"] >= orig2048_bytes * 0.96:
         raw4096, fl4096, _ = _encode_lossless_with_lengths(x, fs, b, block=4096)
         if sres["exact"] or sres["total_bytes"] >= len(raw4096):
