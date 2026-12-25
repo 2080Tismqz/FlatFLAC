@@ -1,4 +1,4 @@
-.TH FLATFLAC 1 "2026-12-24" "FlatFLAC 1.2.0" "User Commands"
+.TH FLATFLAC 1 "2026-12-23" "FlatFLAC 1.1.4" "User Commands"
 .SH NAME
 flatflac \- deterministic CPU and Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC
 .SH SYNOPSIS
@@ -17,10 +17,6 @@ quantizes 2,048-sample frames onto a power-of-two integer lattice (independent L
 Supported inputs are 16-bit or 24-bit mono/stereo PCM FLAC, WAV, or AIFF at 44.1, 48 or 96 kHz. By default, FLAC metadata blocks (Vorbis comments, ReplayGain, cover art, CUESHEET, APPLICATION) are preserved, a fresh SEEKTABLE is rebuilt, and prior FlatFLAC/lossyWAV files are guarded against accidental recompression.
 .SH OPTIONS
 .TP
-.BI \-\-workers " N"
-CPU metering threads per track, 1 through 16 (default 8). Concurrent tracks have separate pools.
-A partial_snr_capped result remains below target despite an improvement within the byte cap.
-.TP
 .BI \-\-bitrate " kbps"
 Whole-file average bitrate ceiling in decimal kbps.
 .TP
@@ -31,13 +27,10 @@ Minimum whole-track full-band SNR in dB, verified on the decoded FLAC stream.
 Calibrated SNR floor: \fBcompact\fR (45 dB), \fBbalanced\fR (55 dB), or \fBquality\fR (65 dB).
 .TP
 .BI \-\-max\-bitrate " kbps"
-If the first allocation misses the whole-track SNR target, CPU and refined GPU paths retry using measured packets. The cap takes priority if no acceptable fit is found. Upper bitrate cap combined with \fB\-\-snr\fR or \fB\-\-auto\fR.
+Upper bitrate cap combined with \fB\-\-snr\fR or \fB\-\-auto\fR.
 .TP
 .BI \-\-backend " auto|cpu|vulkan|opencl"
-Automatic selection prefers refined Vulkan for singles and batches, with CPU fallback. Select cpu for the reference path.
-.TP
-.B \-\-gap\-retry ", " \-\-no\-gap\-retry
-Probe finer quantization levels in fixed bitrate mode on CPU or refined GPU. Enabled by default. SNR mode is unchanged.
+R-D estimation backend (default \fBauto\fR; use \fBcpu\fR for bit-exact cross-platform reproducibility).
 .TP
 .B \-\-gpu\-refine ", " \-\-no\-gpu\-refine
 Enable (default) or disable Top-3 affine-calibrated sparse CPU refinement on GPU backends. Default mode matches CPU bitrate within 0.00%–0.04%; \fB\-\-no\-gpu\-refine\fR maximizes raw GPU throughput and automatically falls back to \fB\-\-gpu\-refine\fR (then \fB\-\-backend cpu\fR) if post-decode float64 SNR verification fails.

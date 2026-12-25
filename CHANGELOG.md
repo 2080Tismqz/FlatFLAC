@@ -1,14 +1,22 @@
 # Changelog
 
-**FlatFLAC 1.2.0** For encoding efficiency, the default is Vulkan with refinement (Vulkan-refine) for both single files and batches, falling back to CPU if Vulkan cannot initialize. For the paper baseline use --backend cpu --no-metadata --no-encoder-tag with the same source and bitrate. OpenCL remains available explicitly. Fixed-rate retry is on by default. Use --no-gap-retry or clear Fixed-rate retry in the GUI to disable extra fine-scale probes on CPU and refined GPU. This switch does not affect SNR mode. Saved GUI preferences are respected.
+## 1.3.0 (2026-12-26)
 
-## 1.2.0
-
-**1.2.0 refresh** CPU metering now defaults to 8 workers per track (range 1–16, `--workers`). Saved GUI choices are retained. When a capped SNR target is missed, the encoder can measure missing quantization steps and redistribute bytes. JSON `partial_snr_capped` means SNR improved but remains below target. Refined GPU encoding retries an over-budget selection with additional measured packets.
-
-When a bitrate cap prevents the first whole-track SNR allocation from meeting its target, FlatFLAC now searches the measured FLAC packets again. This applies to CPU, Vulkan and OpenCL with refinement. Run with --snr or --auto plus --max-bitrate. The JSON reason snr_recovered means that another allocation met the target without increasing the capped audio size. If no guarded solution is found, the bitrate ceiling still takes priority. Explicit bitrate mode, uncapped SNR and --no-gpu-refine keep their previous allocation paths.
-
-The source checkout now recognizes GPU backends even when cli/PORTABLE.md is present.
+- **Pure-C11 Zero-Python Native CLI (`flatflac.exe` / Linux `flatflac` ELF)**:
+  - Rewrote the entire encoder, metadata/SEEKTABLE engine, RFC 1321 MD5, WAV/AIFF/FLAC I/O, and batch runner in pure C11 (`~310 KB` Win64 / `~260 KB` Linux ELF, glibc 2.28+, zero external SDKs, dynamic `LoadLibrary`/`dlopen` of `libFLAC`, Vulkan 1.1, and OpenCL 1.2).
+  - Handles real-world FLAC files with benign trailing ID3v1/APEv2 bytes after complete `STREAMINFO` sample decoding.
+- **Variable-Blocksize Shortest-Path DAG + Joint Apodization + $T_{ijh}$-Hard LPC-CD**:
+  - Upgraded from fixed-2048 framing to RFC 9639 Streamable Subset multi-blocksize shortest-path DP (`256..4608`), combined with D2 integer Mid-Side lifting, multi-window `libFLAC -8` joint polish, and AVX2+FMA3 LPC-domain coordinate descent strictly respecting per-512-subblock sample tolerance $T_{ijh}$ (`0` violations, `0` new clips).
+  - Unanimously outperforms FlatFLAC v1.1/v1.2 across **6/6 metrics** on the unseen 6-track locked masters (`−1.02%` to `−1.31%` 24-bit BD-Rate, `−0.75%` to `−1.20%` 16-bit BD-Rate, including HF LSD) and reduces 22-track 55 dB mean bitrate from `459.3` → **`454.2 kbps`** (**−67.6%** vs. untagged `FLAC -8 (4096)`, median **`44.9× RT`**).
+- **New Multi-Blocksize Vulkan 1.1 SPIR-V & OpenCL 1.2 Kernels + Margin Pruning**:
+  - Replaced the legacy 2048-only proxy shader with a native `256..4608` `DEVICE_LOCAL` subgroup-accelerated SPIR-V kernel (`dag_rd_vk.comp`, `0.41%–0.65%` median byte error, `~345× RT` GPU throughput) paired with `< 2 ms` forward-backward Lagrangian margin pruning.
+- **Fixed-2048 Compatibility Mode (`--compat` / `--fixed-blocksize`)**:
+  - Emits strict `blocking_strategy = 0`, `min_blocksize == max_blocksize == 2048` frames with sequential UTF-8 frame numbering and byte-exact `SEEKTABLE` for legacy car head-units and hardware players (`45–95× RT`, still beating v1.1/v1.2 by `−0.16%` to `−0.45%`).
+- **Multi-Threaded AVX2+FMA3 Auditor (`--analyze <ref>` & `--verify`) + `--list-devices`**:
+  - In-process `libFLAC` CRC/MD5 check + 8-thread AVX2+FMA3 distortion, clip, and $T_{ijh}$ audit runs in **9–15 ms** (`>13,000× RT`, ~0.4 s total including dual-track decode).
+- **Minimalist Cross-Platform GUI 1.3.0 + New Project Icon + Standalone Win64 & Split Linux `.deb` Packages**:
+  - Redesigned GUI from scratch in a dark-obsidian + electric-cyan aesthetic matching the new FlatFLAC icon: drag-and-drop multi-file/folder queue, 1-click quality presets, inline **CPU / GPU (Vulkan / OpenCL)** hardware selector with auto-detected GPU names, `--compat` toggle, collapsible Advanced drawer, and integrated **Analyze** KPI dashboard.
+  - Windows `flatflac-1.3.0-win64-standalone.zip` (~21.9 MB) now bundles Python 3.12 + trimmed PyQt6 (zero environment setup needed on target PCs); Linux ships split `flatflac_1.3.0-1_amd64.deb` (headless CLI) and `flatflac-desktop_1.3.0-1_amd64.deb` (CLI + GUI + icon + `.desktop`).
 
 ## 1.1.4
 

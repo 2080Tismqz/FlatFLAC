@@ -62,5 +62,21 @@ Empirical 10 s measurements with standard `ffmpeg -c:a alac` (24-bit input teste
 | **Closed-loop LPC residual deadzone** | `58.4 dB` → `736.6 kbps` (**−0.3%**); larger `τ` increases to `744 kbps` | 16-bit container (`740.9 kbps`, `84.1 dB`) + deadzone `54.8 dB` → `724.7 kbps` (**−2.2%** beyond 16-bit drop) | — |
 | **STFT reverse water-filling (Wiener shrinkage)** | `55.2 dB` → `686.2 kbps` (**−7.1%**); `563.3 kbps` drops to **`27.7 dB`** SNR | 16-bit container + water-filling `58.0 dB` → `675.5 kbps`; `482.1 kbps` drops to **`28.0 dB`** SNR | — |
 
-**Conclusion:** For standard ALAC playback, the only non-coloration gain is dropping 24-bit sources to standard 16-bit ALAC (~51% smaller, ~84 dB SNR, eliminating the raw 8-bit `extra_bits` payload). FlatFLAC's 42%–78% whole-track compression at 55 dB SNR relies specifically on FLAC's native `wasted_bits` and Mid-Side subframe coding and will not be ported to ALAC.
+**Conclusion:** For standard ALAC playback, the only non-coloration gain is dropping 24-bit sources to standard 16-bit ALAC (~51% smaller, ~84 dB SNR, eliminating the raw 8-bit `extra_bits` payload). FlatFLAC's 44%–79% whole-track compression at 55 dB SNR relies specifically on FLAC's native `wasted_bits` and Mid-Side subframe coding and will not be ported to ALAC.
+
+## 7. v1.3.0 Architecture Upgrade: Multi-Blocksize DAG, $T_{ijh}$-Hard LPC-CD & Pure-C11 Engine
+
+Building on v1.0–v1.1's fixed-2048 integer lattice baseline, v1.3.0 introduces four strictly RFC 9639-compliant upgrades while removing Python and Rust from the encoding runtime:
+
+1. **Multi-Blocksize Shortest-Path DAG (`256..4608`)**: Replaces fixed-2048 framing with shortest-path DP over `512`-grid subblocks (`256..4608`, Streamable Subset compliant), allowing long `4608` frames on stationary passages and short `256..1024` frames on sharp transients.
+2. **Joint Apodization Polish + $T_{ijh}$-Hard AVX2+FMA3 LPC-CD**: Combines multi-window `libFLAC -8` framing with bounded coordinate descent in the LPC prediction residual domain, strictly enforcing per-512-subblock sample tolerance $T_{ijh}$ (`0` violations) and `0` new full-scale clips.
+3. **Native Multi-Blocksize Vulkan 1.1 SPIR-V + Forward-Backward Margin Pruning**: A new `DEVICE_LOCAL` Vulkan 1.1 compute shader (`dag_rd_vk.comp`, subgroup reductions, LPC-10 + FIXED-2/3 + exact zigzag Rice parameter) screens all multi-phase `(blocksize, k)` candidates at `~345× RT` (`0.41%–0.65%` median byte error); `< 2 ms` forward-backward Lagrangian margin pruning discards dominated edges before CPU `libFLAC -8` metering.
+4. **Fixed-2048 Compatibility Mode (`--compat`)**: Restricts the DAG to fixed `2048` blocks with `blocking_strategy = 0` (`min_blocksize == max_blocksize == 2048`) and sequential UTF-8 frame numbers for legacy car audio and hardware DAPs, running at **`45–95× RT`** while still beating v1.1/v1.2 (`−0.16%` to `−0.45%` BD-Rate).
+
+Across the 6 locked unseen masters, v1.3.0 beats v1.1/v1.2 unanimously on **6/6 metrics** (`−1.02%` to `−1.31%` 24-bit BD-Rate; `−0.75%` to `−1.20%` 16-bit BD-Rate, including HF LSD) and lifts whole-track SNR on the 24-bit/48 kHz vocal track at 440 kbps from `52.59 dB` to **`53.67 dB` (+1.08 dB)**.
+
+<p align="center">
+  <img src="assets/v130_upgrade.png" alt="FlatFLAC v1.3.0 compression gain over v1.1/v1.2 and throughput progression" width="90%" />
+</p>
+
 

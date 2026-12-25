@@ -33,7 +33,7 @@ def windows(base,dest):
     b=(dest/'FlatFLAC-GUI.exe').read_bytes()
     assert b[int.from_bytes(b[60:64],'little')+92]==2, 'Expected Windows GUI subsystem'
 def overlay(dest):
-    for rel in ['src/v11_engine.py','src/s20.py','src/flac_pack.py','cli/flatflac_gui.py','FlatFLAC-GUI.pyw','cli/GUI.md']:
+    for rel in ['src/v11_engine.py','src/flac_pack.py','cli/flatflac_gui.py','FlatFLAC-GUI.pyw','cli/GUI.md']:
         copy(ROOT/rel,dest/rel)
     (dest/'cli/__init__.py').touch()
     copy(ROOT/'cli/CHANGELOG.md',dest/'CHANGELOG.md')

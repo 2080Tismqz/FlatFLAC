@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-from src.s20 import extra, improve
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 import numpy as np
@@ -84,7 +83,8 @@ def create_backend(
 ) -> RdEstimatorBackend:
     """Select an R-D estimator backend.
 
-    Automatic selection prefers Vulkan for every input and falls back to CPU.
+    In 'auto' mode: short single files (< 30 s) stay on CPU to avoid GPU init overhead;
+    longer files or batch runs try Vulkan -> OpenCL -> CPU fallback seamlessly.
     """
     norm = (name or "auto").lower()
     if norm == "cpu":
@@ -94,17 +94,21 @@ def create_backend(
     if norm == "opencl":
         return OpenClRdBackend(device)
     if norm == "auto":
-        try:
-            return VulkanRdBackend(device)
-        except Exception:
+        if not batch and duration_s < 30.0:
             return CpuRdBackend("rust")
+        for cls in (VulkanRdBackend, OpenClRdBackend):
+            try:
+                return cls(device)
+            except Exception:
+                continue
+        return CpuRdBackend("rust")
     raise ValueError(f"Unknown backend: {name} (expected auto|cpu|vulkan|opencl)")
 
 
 class FrameRDTable:
     """Cross-probe persistent cache for (frame_idx, k) -> (rate_bytes, mse_4, packet_bytes)."""
 
-    def __init__(self, x: np.ndarray, fs: int, b: int, backend: RdEstimatorBackend, workers: int = 8):
+    def __init__(self, x: np.ndarray, fs: int, b: int, backend: RdEstimatorBackend, workers: int = 3):
         init_flac()
         self.x = x
         self.fs = fs
@@ -266,72 +270,6 @@ def _encode_lossless_with_lengths(x: np.ndarray, fs: int, b: int, block: int = 4
     return buf, [len(f) for f in frames], block
 
 
-def _gap_rows(opts, selected, cap, bits, mono):
-    """Probe low-index gaps only when a material share hits the lower edge."""
-    floor = 2 if bits == 16 else 8
-    low = np.min(np.where(opts > 0, opts, 2 * bits), axis=0)
-    pressure = np.mean((selected == low) & (low > floor))
-    if pressure < .03:
-        return None
-    # Two nearby scales for small gaps. Expand farther for sustained pressure.
-    depth = 8 if pressure >= .08 else 2
-    probes = np.arange(floor, floor + depth, 2 if mono else 1, dtype=np.int32)
-    return np.minimum(probes[:, None], 2 * cap)
-
-
-def _repair_bitrate_gap(table, opts, selected, ceiling):
-    """Reprice real packets. Accept only joint improvements over the prior file."""
-    rows = _gap_rows(opts, selected, table.cap, table.b, table.mono)
-    if rows is None:
-        return None
-    j = np.arange(table.N)
-    prior_size = table.header_bytes + sum(table.rate_cache[i][int(k)]
-                                          for i, k in enumerate(selected))
-    if prior_size > ceiling:
-        return None
-    table.meter_matrix(rows)
-    grid, valid, rates, errors = table.build_full_cached_grid()
-    prior = ((grid == selected) & valid).argmax(axis=0)
-    old = errors[prior, j]
-    sig = table.sig_f32d
-
-    weights = (sig + 1e-7) ** (-.8)
-    cost = (errors * weights).sum(axis=2)
-    orig_cost = cost[prior, j].sum()
-    active = table.sig > 1e-6
-    active.ravel()[table.n // 512:] = False
-    if not active.any() or orig_cost <= 0:
-        return None
-
-    def tails(err):
-        snr = 10 * np.log10((table.sig[active] + 1e-18) / (err[active] + 1e-18))
-        return np.percentile(snr, [1, 10])
-
-    # 512 stereo pairs per group. The mean uses the same finite error
-    # floor as the decoded-PCM metric, including exactly preserved groups.
-    local = 10 * np.log10((table.sig + 1e-15) / (errors + 1e-15))
-    penalty = ((140 - local.clip(-20, 140)) * active).sum(2) / active.sum()
-    reference = penalty[prior, j].sum()
-    baseline = tails(old)
-    target = prior_size * table.fs / (125.0 * table.n)
-    for mu in (0., .0625, .125, .1875, .25):
-        # A single synthetic component passes an already weighted objective.
-        obj = cost / orig_cost + mu * penalty
-        choice, result = choose_lagrangian(
-            rates, obj[:, :, None], sig[:, :1], table.n, table.fs,
-            table.header_bytes, target, beta=0., mask=valid)
-        new = errors[choice, j]
-        weighted = cost[choice, j].sum()
-        if (result['infeasible'] or result['total_bytes'] > prior_size
-                or weighted >= orig_cost or new.sum() >= old.sum()
-                or penalty[choice, j].sum() > reference
-                or np.any(tails(new) < baseline)):
-            continue
-        result['cost'] = float(weighted)
-        return grid[choice, j], result
-    return None
-
-
 def solve_snr_lagrangian(
     opts: np.ndarray,
     mask: np.ndarray,
@@ -439,78 +377,6 @@ def solve_snr_lagrangian(
         "exact": (best_e == 0.0),
         "choice": best_c,
     }
-
-
-def _recover_capped_snr(opts, mask, rates, errors, signal, total, header, goal, limit, prior):
-    """Search measured CPU packets for a joint fit, retaining the baseline on failure.
-
-    Each inner search prices bytes. The outer search prices unweighted error
-    relative to weighted distortion and a soft local-SNR penalty. Discrete
-    jumps can miss feasible points, so only a directly checked fit is accepted.
-    """
-    if not prior.get("capped") or prior["hit_goal"] or limit is None:
-        return None
-    budget = min(limit, prior["total_bytes"]) - header
-    target = total * 10.0 ** (-(goal + 1e-4) / 10.0)
-    active = signal > 1e-6
-    if target <= 0 or budget <= 0 or not active.any():
-        return None
-    j = np.arange(opts.shape[1])
-    old = prior["choice"]
-    energy = errors.sum(axis=2)
-    weighted = (errors * (signal + 1e-7) ** -0.8).sum(axis=2)
-    ref = weighted[old, j].sum()
-    if ref <= 0:
-        return None
-    local = 10 * np.log10((signal + 1e-21) / (errors + 1e-21))
-    def quality(c):
-        values = local[c, j][active]
-        return np.r_[np.percentile(values, [1, 10]), np.minimum(values, 140).mean()]
-
-    before = quality(old)
-    penalty = (2 * np.maximum(before[0] + 1 - local, 0)
-               + np.maximum(before[1] + 1 - local, 0)
-               + 0.025 * (140 - np.minimum(local, 140)))
-    protected = weighted / ref + 0.5 * (penalty * active).sum(axis=2) / active.sum()
-    relative_error = energy / target
-    if not np.isfinite(relative_error[mask]).all():
-        return None
-
-    def price(cost):
-        low, high = 0.0, float(np.max(cost[mask])) + 1.0
-        cost = np.where(mask, cost, np.inf)
-        best = None
-        for _ in range(46):
-            mid = (low + high) / 2
-            c = np.argmin(cost + rates * mid, axis=0)
-            if rates[c, j].sum() <= budget:
-                best, high = c, mid
-            else:
-                low = mid
-        return best
-
-    lo, hi = 0.0, 1.0
-    candidate = None
-    for step in range(11):
-        mix = 1.0 if step == 0 else (lo + hi) / 2
-        c = price((1 - mix) * protected + mix * relative_error)
-        if c is None or energy[c, j].sum() > target:
-            if step == 0:
-                return None
-            lo = mix
-            continue
-        hi = mix
-        # Bound the trade-off against the original capped allocation.
-        if weighted[c, j].sum() <= 1.10 * ref and np.all(quality(c) >= before - 1.0):
-            candidate = c
-    if candidate is None:
-        return None
-    c = candidate
-    err = float(energy[c, j].sum())
-    return opts[c, j], dict(choice=c, total_bytes=int(rates[c, j].sum()) + header,
-                            snr_db=10 * math.log10(total / err) if err else None,
-                            exact=err == 0, hit_goal=True, capped=False, recovered=True)
-
 
 
 def _estimate_bias_for_snr(table: FrameRDTable, goal_db: float, beta: float = 0.8) -> float:
@@ -681,20 +547,6 @@ def _gpu_calibrate_and_refine(
         metered_mask[ri[act], j_idx[act]] = True
 
     sel_kf, sresf = _solve(metered_mask, cal_rates_i64, table.header_bytes)
-    if goal_db is not None and sresf.get("capped"):
-        # The sparse GPU table contains estimates for unmeasured rows.
-        # Rebuild the search grid exclusively from real packets and PCM errors.
-        grid, valid, sizes, mse = table.build_full_cached_grid()
-        match = valid & (grid == sel_kf[None, :])
-        if np.all(match.any(axis=0)):
-            prior = dict(sresf, choice=match.argmax(axis=0))
-            fit = _recover_capped_snr(
-                grid, valid, sizes, mse, table.sig_f32d, table.total_sig_norm,
-                table.header_bytes, goal_db, max_bytes, prior,
-            )
-            if fit is not None:
-                sel_kf, sresf = fit
-                sresf["choice"] = (metered_mask & (opts == sel_kf[None, :])).argmax(axis=0)
     return sel_kf, metered_mask, cal_rates_i64, sresf
 
 
@@ -706,12 +558,11 @@ def encode_v11(
     bitrate: Optional[float] = None,
     snr: Optional[float] = None,
     max_bitrate: Optional[float] = None,
-    workers: int = 8,
+    workers: int = 3,
     backend_name: str = "auto",
     device: int = 0,
     batch: bool = False,
     gpu_refine: bool = True,
-    gap_retry: bool = True,
     trace: Optional[list] = None,
 ) -> tuple[bytes, dict]:
     """Unified v1.1 encoder supporting deterministic CPU and Vulkan/OpenCL GPU hybrid estimation."""
@@ -719,8 +570,8 @@ def encode_v11(
         raise ValueError("Expected 44100, 48000 or 96000 Hz PCM")
     if b not in (16, 24) or x.ndim != 2 or x.shape[1] not in (1, 2):
         raise ValueError("Expected mono or stereo 16/24-bit PCM")
-    if not 1 <= workers <= 16:
-        raise ValueError("Workers must be 1..16")
+    if not 1 <= workers <= 4:
+        raise ValueError("Workers must be 1..4")
 
     n = len(x)
     dur_s = n / fs
@@ -787,9 +638,6 @@ def encode_v11(
                 sel_kf, _, _, res_f = _gpu_calibrate_and_refine(
                     table, opts, unique, est_rates, gpu_mse, bitrate=bitrate,
                 )
-                retry = _repair_bitrate_gap(table, opts, sel_kf, budget) if gap_retry else None
-                if retry is not None:
-                    sel_kf, res_f = retry
                 buf, _, flens = table.assemble_selection(sel_kf)
             else:
                 choice, res = choose_lagrangian(est_rates, gpu_mse, table.sig_f32d, n, fs, 42, bitrate, mask=unique)
@@ -817,7 +665,7 @@ def encode_v11(
             # Tight budget edge: fall through to deterministic CPU exact metering!
             backend = CpuRdBackend("rust")
 
-        # Deterministic CPU path
+        # Deterministic CPU path (exact v1.0.0 parity on stereo!)
         raw4096, fl4096, _ = _encode_lossless_with_lengths(x, fs, b, block=4096)
         if budget >= len(raw4096):
             raw2048, fl2048, _ = _encode_lossless_with_lengths(x, fs, b, block=2048)
@@ -874,12 +722,6 @@ def encode_v11(
                 res = new_res
                 reason = "rescued"
 
-        if not res['infeasible'] and not res.get('exact'):
-            retry = _repair_bitrate_gap(table, opts, selected, budget) if gap_retry else None
-            if retry is not None:
-                selected, res = retry
-                reason = 'rescued'
-
         orig2048_bytes = table.header_bytes + sum(table.rate_cache[j][0] for j in range(table.N))
         if res["total_bytes"] >= min(len(raw4096), orig2048_bytes):
             if len(raw4096) <= orig2048_bytes:
@@ -923,31 +765,6 @@ def encode_v11(
                 table, opts, unique, est_rates, gpu_mse,
                 goal_db=snr, max_bytes=max_bytes,
             )
-            if max_bytes is not None:
-                over = sres["total_bytes"] > max_bytes
-                if over or sres.get("capped"):
-                    q = extra(opts, unique, sel_kf, table.cap, table.mono)
-                    if over:
-                        top = np.max(np.where(unique & (opts < 2 * table.cap), opts, 0), axis=0)
-                        step = 2 if table.mono else 1
-                        q = np.stack([np.minimum(top+i*step, 2*table.cap) for i in range(5)]
-                                     + [2*table.cap, np.zeros_like(table.cap)])
-                    if q is not None:
-                        table.meter_matrix(q)
-                    grid, valid, sizes, mse = table.build_full_cached_grid()
-                    if over:
-                        sel_kf, sres = solve_snr_lagrangian(
-                            grid, valid, sizes, mse, table.sig_f32d, table.total_sig_norm,
-                            table.header_bytes, snr, max_bytes=max_bytes)
-                        if sres["total_bytes"] > max_bytes:
-                            raise BudgetError("No measured allocation fits the bitrate ceiling")
-                    if sres.get("capped"):
-                        retry = improve(grid, valid, sizes, mse, table.sig_f32d, table.total_sig_norm,
-                                        table.header_bytes, snr, sel_kf, table.mono)
-                        if retry and retry[1]["total_bytes"] <= min(max_bytes, sres["total_bytes"]):
-                            sel_kf, sres = retry
-                            sres["partial"] = sres["capped"]
-                            sres["recovered"] = sres["hit_goal"]
             buf, _, flens = table.assemble_selection(sel_kf)
             if trace is not None:
                 trace.append(dict(
@@ -986,8 +803,6 @@ def encode_v11(
         est_raw = int(est_rates[0].sum()) + 42
         bsz = 2048
         reason = (
-            "partial_snr_capped" if sres.get("partial") else
-            "snr_recovered" if sres.get("recovered") else
             "max_bitrate_capped" if sres.get("capped")
             else ("lossless" if sres["exact"] else ("flatflac_gpu_refined" if gpu_refine else "flatflac_gpu"))
         )
@@ -1054,36 +869,8 @@ def encode_v11(
         table.meter_matrix(np.stack(extra_rows, axis=0))
         probes_count += 1
 
-    recovered = _recover_capped_snr(
-        full_opts, full_mask, full_rates, full_errors, table.sig_f32d,
-        table.total_sig_norm, table.header_bytes, snr, max_bytes, sres,
-    )
-    if recovered is not None:
-        sel_k, sres = recovered
-        if trace is not None:
-            trace.append(dict(probe=probes_count, bytes=sres["total_bytes"],
-                              kbps=round(sres["total_bytes"] * factor, 3),
-                              snr_db=sres["snr_db"], pass_snr=True,
-                              libflac_passes=table.libflac_passes, recovered=True))
-
-    if recovered is None and sres.get("capped") and max_bytes is not None:
-        q = extra(full_opts, full_mask, sel_k, table.cap, table.mono)
-        if q is not None:
-            table.meter_matrix(q)
-            full_opts, full_mask, full_rates, full_errors = table.build_full_cached_grid()
-        retry = improve(full_opts, full_mask, full_rates, full_errors, table.sig_f32d,
-                        table.total_sig_norm, table.header_bytes, snr, sel_k, table.mono)
-        if retry and retry[1]["total_bytes"] <= min(max_bytes, sres["total_bytes"]):
-            sel_k, sres = retry
-            sres["partial"] = sres["capped"]
-            sres["recovered"] = sres["hit_goal"]
-
     orig2048_bytes = table.header_bytes + sum(table.rate_cache[j][0] for j in range(table.N))
     reason = "max_bitrate_capped" if sres.get("capped") else "flatflac"
-    if recovered is not None or sres.get("recovered"):
-        reason = "snr_recovered"
-    if sres.get("partial"):
-        reason = "partial_snr_capped"
     if sres["exact"] or sres["total_bytes"] >= orig2048_bytes * 0.96:
         raw4096, fl4096, _ = _encode_lossless_with_lengths(x, fs, b, block=4096)
         if sres["exact"] or sres["total_bytes"] >= len(raw4096):

@@ -6,7 +6,7 @@ files = [
     "src/" + x
     for x in (
         "flac_pack flat_lattice native_bridge lattice_policy packet_cache rate_search "
-        "flac_meter flac_meta v11_engine s20 gpu_vulkan gpu_opencl"
+        "flac_meter flac_meta v11_engine gpu_vulkan gpu_opencl"
     ).split()
 ] + ["scripts/encode_core", "scripts/encode_track"]
 

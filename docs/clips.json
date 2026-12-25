@@ -17,13 +17,13 @@
     },
     "ref_url": "audio/sqam_08_violin_ref.flac",
     "ref_kbps": 697.3,
-    "saving_pct": 45.1,
-    "snr_db": 55.07,
-    "p10_db": 50.12,
-    "p01_db": 45.98,
+    "saving_pct": 46.0,
+    "snr_db": 55.0,
+    "p10_db": 50.19,
+    "p01_db": 46.49,
     "cli_mode": "--auto balanced",
     "encoded_url": "audio/sqam_08_violin_flatflac.flac",
-    "encoded_kbps": 383.0
+    "encoded_kbps": 376.9
   },
   {
     "id": "sqam_27_castanets",
@@ -43,13 +43,13 @@
     },
     "ref_url": "audio/sqam_27_castanets_ref.flac",
     "ref_kbps": 621.4,
-    "saving_pct": 28.6,
-    "snr_db": 55.01,
-    "p10_db": 46.9,
-    "p01_db": 44.29,
+    "saving_pct": 25.6,
+    "snr_db": 55.0,
+    "p10_db": 49.22,
+    "p01_db": 47.57,
     "cli_mode": "--auto balanced",
     "encoded_url": "audio/sqam_27_castanets_flatflac.flac",
-    "encoded_kbps": 443.7
+    "encoded_kbps": 462.1
   },
   {
     "id": "sqam_35_glockenspiel",
@@ -69,13 +69,13 @@
     },
     "ref_url": "audio/sqam_35_glockenspiel_ref.flac",
     "ref_kbps": 445.9,
-    "saving_pct": 35.6,
-    "snr_db": 55.01,
-    "p10_db": 52.15,
-    "p01_db": 49.42,
+    "saving_pct": 38.5,
+    "snr_db": 55.0,
+    "p10_db": 51.65,
+    "p01_db": 48.81,
     "cli_mode": "--auto balanced",
     "encoded_url": "audio/sqam_35_glockenspiel_flatflac.flac",
-    "encoded_kbps": 287.2
+    "encoded_kbps": 274.4
   },
   {
     "id": "sqam_39_piano",
@@ -95,13 +95,13 @@
     },
     "ref_url": "audio/sqam_39_piano_ref.flac",
     "ref_kbps": 425.6,
-    "saving_pct": 38.0,
-    "snr_db": 55.02,
-    "p10_db": 48.06,
-    "p01_db": 41.5,
+    "saving_pct": 41.1,
+    "snr_db": 55.0,
+    "p10_db": 46.28,
+    "p01_db": 40.73,
     "cli_mode": "--auto balanced",
     "encoded_url": "audio/sqam_39_piano_flatflac.flac",
-    "encoded_kbps": 263.7
+    "encoded_kbps": 250.8
   },
   {
     "id": "sqam_49_female_speech",
@@ -121,13 +121,13 @@
     },
     "ref_url": "audio/sqam_49_female_speech_ref.flac",
     "ref_kbps": 465.4,
-    "saving_pct": 39.4,
-    "snr_db": 55.04,
-    "p10_db": 46.98,
-    "p01_db": 40.23,
+    "saving_pct": 41.4,
+    "snr_db": 55.0,
+    "p10_db": 48.75,
+    "p01_db": 45.22,
     "cli_mode": "--auto balanced",
     "encoded_url": "audio/sqam_49_female_speech_flatflac.flac",
-    "encoded_kbps": 282.1
+    "encoded_kbps": 272.7
   },
   {
     "id": "sqam_69_abba_pop",
@@ -147,12 +147,12 @@
     },
     "ref_url": "audio/sqam_69_abba_pop_ref.flac",
     "ref_kbps": 740.0,
-    "saving_pct": 39.9,
-    "snr_db": 55.01,
-    "p10_db": 51.88,
-    "p01_db": 50.12,
+    "saving_pct": 40.2,
+    "snr_db": 55.0,
+    "p10_db": 52.47,
+    "p01_db": 50.94,
     "cli_mode": "--auto balanced",
     "encoded_url": "audio/sqam_69_abba_pop_flatflac.flac",
-    "encoded_kbps": 444.5
+    "encoded_kbps": 442.5
   }
 ]

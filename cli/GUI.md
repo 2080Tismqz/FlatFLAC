@@ -1,24 +1,18 @@
-# FlatFLAC 1.2.0
+# FlatFLAC 1.3.0 GUI
 
-**FlatFLAC 1.2.0** For encoding efficiency, the default is Vulkan with refinement (Vulkan-refine) for both single files and batches, falling back to CPU if Vulkan cannot initialize. For the paper baseline use --backend cpu --no-metadata --no-encoder-tag with the same source and bitrate. OpenCL remains available explicitly. Fixed-rate retry is on by default. Use --no-gap-retry or clear Fixed-rate retry in the GUI to disable extra fine-scale probes on CPU and refined GPU. This switch does not affect SNR mode. Saved GUI preferences are respected.
+FlatFLAC 1.3.0 pairs a minimalist dark-obsidian cross-platform GUI (`flatflac_gui.py`) with the zero-Python native C11 `flatflac` engine. **Processing is lossy. Keep your originals.**
 
-**1.2.0 refresh** CPU metering now defaults to 8 workers per track (range 1–16, `--workers`). Saved GUI choices are retained. When a capped SNR target is missed, the encoder can measure missing quantization steps and redistribute bytes. JSON `partial_snr_capped` means SNR improved but remains below target. Refined GPU encoding retries an over-budget selection with additional measured packets.
+## Installation
 
-**1.2.0** When a bitrate cap prevents the first whole-track SNR allocation from meeting its target, FlatFLAC now searches the measured FLAC packets again. This applies to CPU, Vulkan and OpenCL with refinement. Run with --snr or --auto plus --max-bitrate. The JSON reason snr_recovered means that another allocation met the target without increasing the capped audio size. If no guarded solution is found, the bitrate ceiling still takes priority. Explicit bitrate mode, uncapped SNR and --no-gpu-refine keep their previous allocation paths.
+- **Windows x64 (Standalone)** — Extract `flatflac-1.3.0-win64-standalone.zip` anywhere and open `FlatFLAC-GUI.exe` (includes bundled Python 3.12 + trimmed PyQt6, `flatflac.exe`, `libFLAC.dll`, and the new FlatFLAC icon; zero external runtime required).
+- **Debian / Ubuntu (Desktop)** — `sudo apt install ./flatflac-desktop_1.3.0-1_amd64.deb`, then launch **FlatFLAC** from the applications menu or run `flatflac-gui`.
+- **Generic Linux / macOS** — Extract `flatflac-1.3.0-linux-amd64.tar.gz` (requires `python3-pyqt6`) and run `./flatflac-gui`.
 
-The bundled CLI is version 1.2.0. Input rates are 44.1, 48 and 96 kHz. Encoding is lossy.
+## Usage
 
-Windows x64: extract the entire ZIP, then open FlatFLAC-GUI.exe. The runtime is included.
-Debian 12 amd64: install the local file with sudo apt install ./flatflac_1.2.0-4_amd64.deb
-Launch FlatFLAC from the desktop menu or run flatflac-gui. The flatflac CLI remains available.
-This build upgrades the existing flatflac package. Keep your original audio.
+- **Encode Tab**: Drop one or more FLAC / WAV / AIFF files or folders onto the window. Pick a quality preset (`50 / 55 / 60 dB`, custom SNR, or target bitrate), choose hardware (`Auto`, `CPU (AVX2)`, or `GPU` with `Vulkan` / `OpenCL` and auto-detected GPU device), optionally enable **`Compat (2048)`** (`--compat`, fixed 2048 blocksize for legacy hardware players) and **`Verify`** (`--verify`), and click **Start Encoding**. Click **Advanced** to reveal bitrate ceiling (`--max-bitrate`), batch concurrency (`-j`), CPU threads (`-w`), metadata/guard flags, and live CLI command copy.
+- **Analyze Tab**: Drop an encoded file and its lossless reference to run the native 8-thread AVX2+FMA3 auditor (`flatflac --analyze`), displaying whole-track SNR, weak-passage P01/P10, SegSNR, bitrate savings, clip/$T_{ijh}$/MD5 compliance, and audit latency in milliseconds.
 
-Drag a file or directory into the window. Leave Output blank to save to your Music folder using the original stem and .flac. A folder input keeps its relative tree under Music. When the default destination would be the input folder itself, a sibling with suffix _flatflac is used. Auto-rename adds (1), (2), etc. on conflicts. Skip existing, force and in-place take priority. The CLI opts in with --auto-rename.
-The three presets use 45, 55 and 65 dB whole-track targets. SNR uses both channels over the full duration.
-An optional rate cap takes priority over SNR. Check capped rows. The bitrate mode limits average rate.
-Double-click a result to inspect its JSON. Use the log for errors. Stopping leaves completed tracks intact.
-For stdin and stdout audio pipes use the CLI. A supported GPU driver is optional.
+---
 
-Windows x64 请完整解压再双击 FlatFLAC-GUI.exe。Debian 安装后从应用菜单打开 FlatFLAC 或执行 flatflac-gui。
-拖入文件或目录，输出留空时默认保存到系统音乐目录，保留原名并使用 .flac。重名时自动编号，批量保留相对目录。默认均衡档为整曲 55 dB。码率封顶优先于 SNR。
-双击结果查看详情，批量处理前可用“仅检查”。有损处理请保留原件。已写出的文件不会随停止操作撤销。
+**中文说明**：Windows 用户直接解压 `flatflac-1.3.0-win64-standalone.zip` 并双击 `FlatFLAC-GUI.exe`（已内置全部运行环境，无需预装 Python/Qt）；Debian/Ubuntu 用户运行 `sudo apt install ./flatflac-desktop_1.3.0-1_amd64.deb` 后从应用菜单启动。支持多文件/文件夹拖拽、主控条一键切换 **CPU / 显卡 (Vulkan / OpenCL)** 与 **兼容模式 (固定 2048 块)**、折叠高级参数抽屉，以及独立的 **AVX2 极速质检页**。有损处理请保留原件。

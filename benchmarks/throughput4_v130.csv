@@ -1,0 +1,5 @@
+track,bits,sr,lossless_kbps,cpu_kbps,cpu_snr,cpu_enc_rt,cpu_tot_rt,cpu_verify_ms,cpu_audit_ms,vulkan_kbps,vulkan_snr,vulkan_enc_rt,vulkan_tot_rt,vulkan_verify_ms,vulkan_audit_ms,opencl_kbps,opencl_snr,opencl_enc_rt,opencl_tot_rt,opencl_verify_ms,opencl_audit_ms,compat_vk_kbps,compat_vk_snr,compat_vk_enc_rt,compat_vk_tot_rt,compat_vk_verify_ms,compat_vk_audit_ms
+Beethoven Pathétique Mvt. 1 (Piano),16,44100,461.1,256.41,55.0,33.3,31.1,588.1,26.8,256.3,55.0,39.8,36.7,652.5,27.5,256.29,55.0,31.0,29.1,632.5,41.1,261.03,55.0,45.1,41.5,572.1,23.5
+RADWIMPS — 正解 (18FES ver.),16,44100,821.1,396.46,55.0,52.4,46.8,417.2,21.4,396.47,55.0,54.4,48.4,415.2,15.7,396.52,55.0,39.1,35.8,469.5,26.8,400.04,55.0,95.4,78.3,454.0,24.1
+tayori — 方舟,24,48000,1799.2,506.6,55.0,41.4,36.9,401.6,13.8,506.22,55.0,47.7,41.5,444.3,19.1,506.18,55.0,34.0,30.9,398.2,12.5,510.77,55.0,77.4,63.0,438.4,22.3
+古川本舗 & 25時 — 君の夜をくれ,16,44100,881.4,436.14,55.0,48.2,43.0,307.1,18.2,435.84,55.0,47.1,42.3,324.3,17.8,435.8,55.0,37.1,34.2,291.2,15.4,438.38,55.0,91.1,75.2,292.9,15.9

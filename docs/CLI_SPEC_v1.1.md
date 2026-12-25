@@ -5,7 +5,7 @@
 - **Single file**: `flatflac input.flac -o output.flac [options]` (positional `flatflac input.flac output.flac` remains supported for v1.0 compatibility).
 - **Directory batch**: `flatflac in_dir/ -o out_dir/ [--recursive] [-j N] [--skip-existing] [--keep-smaller]` preserves subdirectory layout. In-place replacement requires explicit `--in-place` and always writes atomically via temp file.
 - **Standard pipes (`-`)**: supports `-` for stdin and/or stdout (`ffmpeg -i in.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --auto balanced -o out.flac`). Because FlatFLAC runs whole-track global RDO, stdin is buffered in RAM up to 256 MB and spilled to a temporary file above 256 MB before optimization.
-- **Native formats**: 16/24-bit mono or stereo FLAC, WAV, and AIFF at 44.1 / 48 / 96 kHz. Unsupported formats (ALAC/M4A, APE, WavPack, 32-bit float, DSD, >2ch, 192 kHz) exit `2` and print a copy-pasteable `ffmpeg` pipe command to `stderr`.
+- **Native formats**: 16/24-bit mono or stereo FLAC, WAV, and AIFF at 44.1 / 48 kHz. Unsupported formats (ALAC/M4A, APE, WavPack, 32-bit float, DSD, >2ch, 96 kHz) exit `2` and print a copy-pasteable `ffmpeg` pipe command to `stderr`.
 
 ## 2. CLI Flag Matrix
 

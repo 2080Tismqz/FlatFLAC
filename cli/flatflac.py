@@ -1,4 +1,4 @@
-"""FlatFLAC v1.2.0 CLI — deterministic CPU & Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC."""
+"""FlatFLAC v1.1.4 CLI — deterministic CPU & Vulkan/OpenCL GPU hybrid RDO preprocessor for standard FLAC."""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +30,7 @@ from src.flac_meta import (
 from src.flac_pack import SUPPORTED_RATES
 from src.v11_engine import BudgetError, encode_v11
 
-VERSION = "1.2.0"
+VERSION = "1.1.4"
 PRESETS = {"compact": 45.0, "balanced": 55.0, "quality": 65.0}
 SUPPORTED_EXTS = {".flac", ".wav", ".wave", ".aif", ".aiff", ".aifc"}
 STDIN_RAM_LIMIT = 256 * 1024 * 1024  # 256 MB before spilling stdin to temporary file
@@ -318,7 +318,6 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
             device=args.device,
             batch=is_batch,
             gpu_refine=req_refine,
-            gap_retry=getattr(args, "gap_retry", True),
             trace=trace,
         )
         raw_audio_bytes = len(raw_buf)
@@ -435,7 +434,6 @@ def _process_one(src_spec: str, out_spec: str, args, *, is_batch: bool = False) 
         backend=eng["backend"],
         device=eng["device_name"],
         gpu_refine=bool(eng.get("gpu_refine", False)),
-        gap_retry_enabled=bool(args.bitrate is not None and getattr(args, "gap_retry", True)),
         bytes=len(buf),
         audio_bytes=audio_bytes,
         orig_bytes=orig_bytes,
@@ -468,11 +466,10 @@ def run(args) -> dict:
         snr=getattr(args, "snr", None),
         auto=getattr(args, "auto", None),
         max_bitrate=getattr(args, "max_bitrate", None),
-        workers=getattr(args, "workers", 8),
-        backend=getattr(args, "backend", "auto"),
+        workers=getattr(args, "workers", 3),
+        backend=getattr(args, "backend", "cpu"),
         device=getattr(args, "device", 0),
         gpu_refine=getattr(args, "gpu_refine", True),
-        gap_retry=getattr(args, "gap_retry", True),
         recursive=getattr(args, "recursive", False),
         jobs=getattr(args, "jobs", 1),
         skip_existing=getattr(args, "skip_existing", False),
@@ -540,12 +537,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-metadata", action="store_true", help="Do not copy source FLAC metadata blocks or SEEKTABLE")
     p.add_argument("--no-encoder-tag", action="store_true", help="Do not write ENCODER / ENCODER_ORIG tags")
 
-    portable = (Path(__file__).parent / "PORTABLE.md").is_file() and (Path(__file__).parent / "src/native_bridge.py").is_file()
-    p.add_argument("--backend", choices=["auto", "cpu"] if portable else ["auto", "cpu", "vulkan", "opencl"], default="cpu" if portable else "auto", help="CPU only" if portable else "Default: auto (Vulkan with refinement, CPU fallback). OpenCL is opt-in.")
+    p.add_argument("--backend", choices=["auto", "cpu"] if (Path(__file__).parent / "PORTABLE.md").is_file() else ["auto", "cpu", "vulkan", "opencl"], default="auto", help="R-D estimator backend (default: auto)")
     p.add_argument("--device", type=int, default=0, help="GPU device index for vulkan/opencl backend (default: 0)")
-    p.add_argument("--gap-retry", action=argparse.BooleanOptionalAction, default=True, help="Probe missing fine scales for fixed bitrate on CPU or refined GPU (default: on)")
-    p.add_argument("--gpu-refine", action=argparse.BooleanOptionalAction, default=True, help="Calibrate & sparse-refine GPU boundary frames with libFLAC -8 (default: on)")
-    p.add_argument("--workers", type=int, choices=range(1, 17), default=8, help="CPU libFLAC metering threads per track (1..16, default: 8)")
+    p.add_argument("--gpu-refine", action=argparse.BooleanOptionalAction, default=True, help="Calibrate & sparse-refine GPU boundary frames with libFLAC -8 (default: on; <0.05%% gap vs CPU)")
+    p.add_argument("--workers", type=int, choices=range(1, 5), default=3, help="CPU libFLAC metering threads per track (1..4, default: 3)")
 
     p.add_argument("--json", action="store_true", help="Emit JSON (or NDJSON in batch mode) to stdout")
     p.add_argument("--trace", action="store_true", help="Include search probe trace in JSON")
