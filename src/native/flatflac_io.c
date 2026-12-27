@@ -1337,12 +1337,13 @@ void ff_audit_pcm_avx2(
     int32_t frames,
     int32_t channels,
     int32_t bits,
+    int workers,
     DecodeAudit *out
 ) {
     double t0 = ff_now_sec();
     int n_512 = (frames + 511) / 512;
     double *blk_snr = (double *)malloc((size_t)(n_512 ? n_512 : 1) * sizeof(double));
-    int nt = (n_512 >= 512) ? 8 : 1;
+    int nt = (n_512 >= 512 && workers > 1) ? (workers < 8 ? workers : 8) : 1;
     AuditSlice slices[8];
     memset(slices, 0, sizeof(slices));
     for (int t = 0; t < nt; t++) {
@@ -1416,6 +1417,7 @@ int ff_verify_and_score_flac(
     int32_t frames,
     int32_t channels,
     int32_t bits,
+    int workers,
     DecodeAudit *out
 ) {
     memset(out, 0, sizeof(*out));
@@ -1440,7 +1442,7 @@ int ff_verify_and_score_flac(
 
     out->ok = 1;
     out->md5_ok = 1;
-    ff_audit_pcm_avx2(orig_pcm, md.pcm, frames, channels, bits, out);
+    ff_audit_pcm_avx2(orig_pcm, md.pcm, frames, channels, bits, workers, out);
     free(md.pcm);
     return 0;
 }

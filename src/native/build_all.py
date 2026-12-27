@@ -1,4 +1,4 @@
-"""Build FlatFLAC 1.3.0 Standalone Zero-Dependency Distributions for Windows x64 and Linux x86_64.
+"""Build FlatFLAC 1.4.0 Standalone Zero-Dependency Distributions for Windows x64 and Linux x86_64.
 - Windows x64: Native C11 `flatflac.exe` + PyInstaller standalone `FlatFLAC-GUI.exe` (bundled Python + trimmed PyQt6 + icon + libFLAC.dll) -> zero Python/Qt required on target PCs!
 - Linux x86_64: Native C11 ELF + pure CLI `.deb` + Desktop `.deb` (`Depends: python3-pyqt6`) + `.tar.gz`.
 """
@@ -15,21 +15,22 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-AGY = ROOT.parent
-ASSETS = ROOT / "assets"
+PROJECT = ROOT.parents[1]
+GUI = PROJECT / "cli" / "flatflac_gui.py"
+ASSETS = GUI.parent / "assets"
 DIST = ROOT / "dist"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 SRCS = [
     ROOT / "main.c",
     ROOT / "flatflac_io.c",
     ROOT / "flatflac_engine.c",
     ROOT / "flatflac_dag_ocl.c",
-    AGY / "avx2_dag_kernel.c",
-    AGY / "flatflac_dag_vk.c",
+    ROOT / "avx2_dag_kernel.c",
+    ROOT / "flatflac_dag_vk.c",
 ]
 
-LIBFLAC_WIN = Path(r"C:\Users\2080ti\.gemini\antigravity\scratch\neural-flac-rdo\runs\update\stage\FlatFLAC\bin\libFLAC.dll")
+LIBFLAC_WIN = Path(os.environ.get("FLATFLAC_DLL", ROOT / "libFLAC.dll")).resolve()
 
 PYI_EXCLUDES = [
     "numpy", "scipy", "torch", "matplotlib", "PIL", "soundfile", "pyopencl", "mako",
@@ -49,7 +50,7 @@ PYI_EXCLUDES = [
 def run_cmd(cmd, desc, cwd=None):
     print(f"[BUILD] {desc}...")
     t0 = time.perf_counter()
-    p = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd)
     dt = time.perf_counter() - t0
     if p.returncode != 0:
         print(f"FAILED ({dt:.2f}s):\nSTDOUT:\n{p.stdout}\nSTDERR:\n{p.stderr}")
@@ -128,7 +129,7 @@ def add_tar_dir(tf: tarfile.TarFile, arcname: str):
 
 def build_deb(elf_path: Path, deb_path: Path, include_gui: bool):
     elf_bytes = elf_path.read_bytes()
-    gui_bytes = (ROOT / "flatflac_gui.py").read_bytes() if include_gui else b""
+    gui_bytes = (GUI).read_bytes() if include_gui else b""
     icon_bytes = (ASSETS / "flatflac_256.png").read_bytes() if include_gui else b""
     installed_kb = max(1, (len(elf_bytes) + len(gui_bytes) + len(icon_bytes) + 4095) // 1024)
 
@@ -280,11 +281,13 @@ def main():
     lin_dir.mkdir(exist_ok=True)
 
     # 1) Windows RC (icon + version info for CLI)
-    cli_res = ASSETS / "flatflac_cli.res"
-    run_cmd([sys.executable, "-m", "ziglang", "rc", "flatflac_cli.rc", str(cli_res)], "Windows RC (CLI icon + version)", cwd=ASSETS)
+    if not LIBFLAC_WIN.is_file():
+        raise FileNotFoundError("Set FLATFLAC_DLL to the x64 libFLAC.dll path")
+    cli_res = DIST / "flatflac_cli.res"
+    run_cmd([sys.executable, "-m", "ziglang", "rc", str(ROOT / "flatflac_cli.rc"), str(cli_res)], "Windows RC (CLI icon + version)", cwd=ASSETS)
 
     src_args = [str(s) for s in SRCS]
-    inc_args = [f"-I{ROOT}", f"-I{AGY}"]
+    inc_args = [f"-I{ROOT}"]
     common_flags = [
         "-std=c11", "-O3", "-mavx2", "-mfma", "-mbmi2",
         "-fno-math-errno", "-Wall", "-Wextra",
@@ -308,10 +311,15 @@ def main():
     win_bundle = DIST / "win64"
     if win_bundle.exists():
         shutil.rmtree(win_bundle, ignore_errors=True)
+    ver = VERSION.replace(".", ",") + ",0"
+    info = DIST / "win_version.txt"
+    info.write_text(f"""VSVersionInfo(ffi=FixedFileInfo(filevers=({ver}),prodvers=({ver}),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),
+kids=[StringFileInfo([StringTable('040904B0',[StringStruct('ProductName','FlatFLAC'),StringStruct('FileDescription','FlatFLAC Desktop'),StringStruct('FileVersion','{VERSION}.0'),StringStruct('ProductVersion','{VERSION}'),StringStruct('OriginalFilename','FlatFLAC-GUI.exe')])]),VarFileInfo([VarStruct('Translation',[1033,1200])])])""", encoding="utf8")
     pyi_cmd = [
+
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--onedir", "--windowed",
-        "--name", "FlatFLAC-GUI",
+        "--name", "FlatFLAC-GUI", "--version-file", str(info),
         "--icon", str(ASSETS / "flatflac.ico"),
         "--distpath", str(DIST / "_pyi_out"),
         "--workpath", str(pyi_build),
@@ -321,7 +329,7 @@ def main():
     ]
     for ex in PYI_EXCLUDES:
         pyi_cmd += ["--exclude-module", ex]
-    pyi_cmd.append(str(ROOT / "flatflac_gui.py"))
+    pyi_cmd.append(str(GUI))
     run_cmd(pyi_cmd, f"PyInstaller Standalone Windows GUI v{VERSION} (bundled Python + PyQt6 + Icon)")
 
     shutil.move(str(DIST / "_pyi_out" / "FlatFLAC-GUI"), str(win_bundle))
@@ -337,6 +345,8 @@ def main():
     shutil.copy2(ASSETS / "flatflac_256.png", win_bundle / "assets" / "flatflac_256.png")
     shutil.copy2(ASSETS / "flatflac.ico", win_bundle / "assets" / "flatflac.ico")
 
+    for name in ("LICENSE", "NOTICE"):
+        shutil.copy2(PROJECT / name, win_bundle / name)
     # Package full standalone Windows zip (zero Python/Qt required!) + lightweight CLI-only zip
     win_zip = DIST / f"flatflac-{VERSION}-win64-standalone.zip"
     with zipfile.ZipFile(win_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
@@ -347,13 +357,13 @@ def main():
 
     win_cli_zip = DIST / f"flatflac-{VERSION}-win64-cli.zip"
     with zipfile.ZipFile(win_cli_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for name in ("LICENSE", "NOTICE"):
+            zf.write(PROJECT / name, name)
         zf.write(win_cli_exe, "flatflac.exe")
         if (win_cli_dir / "libFLAC.dll").exists():
             zf.write(win_cli_dir / "libFLAC.dll", "libFLAC.dll")
     print(f"  Created Windows CLI-only zip: {win_cli_zip} ({win_cli_zip.stat().st_size:,} B)")
 
-    # Remove old non-standalone zip name so dist/ stays clean
-    (DIST / f"flatflac-{VERSION}-win64.zip").unlink(missing_ok=True)
 
     # 4) Linux x86_64 ELF + CLI .deb + Desktop .deb + .tar.gz
     lin_bin = lin_dir / "flatflac"
@@ -373,8 +383,10 @@ def main():
     tgz_path = DIST / f"flatflac-{VERSION}-linux-amd64.tar.gz"
     with tarfile.open(tgz_path, "w:gz") as tf:
         add_tar_bytes(tf, "flatflac", lin_bin.read_bytes(), 0o755)
+        for name in ("LICENSE", "NOTICE"):
+            add_tar_bytes(tf, name, (PROJECT / name).read_bytes(), 0o644)
         add_tar_bytes(tf, "flatflac-gui", LINUX_TAR_GUI_SH, 0o755)
-        add_tar_bytes(tf, "flatflac_gui.py", (ROOT / "flatflac_gui.py").read_bytes(), 0o644)
+        add_tar_bytes(tf, "flatflac_gui.py", (GUI).read_bytes(), 0o644)
         add_tar_bytes(tf, "assets/flatflac_256.png", (ASSETS / "flatflac_256.png").read_bytes(), 0o644)
         add_tar_bytes(tf, "flatflac.desktop", LINUX_DESKTOP, 0o644)
     print(f"  Created Linux tarball: {tgz_path} ({tgz_path.stat().st_size:,} B)")

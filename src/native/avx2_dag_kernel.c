@@ -293,7 +293,7 @@ API int encode_mono_libflac_c(
 static inline int64_t round_even_shift_s(int64_t v, int s) {
     if (s <= 0) return v;
     int64_t half = 1LL << (s - 1);
-    return ((v + half - 1 + ((v >> s) & 1)) >> s) << s;
+    return ((v + half - 1 + ((v >> s) & 1)) >> s) * (1LL << s);
 }
 
 static inline int32_t clamp_sq_s(int64_t q, int64_t orig, int s, int64_t lim_lo, int64_t lim_hi) {
@@ -516,7 +516,7 @@ static void fit_lpc_avx2(const double *u, int n, int order, double *a) {
 /* AVX2 + FMA3 Hard-T_ijh-Bounded Full-Horizon (p+1)-tap LPC-CD (with optional per-subblock w_sub weighting!).
  * Vectorizes the inner 13-tap residual L1 evaluation and residual update using 256-bit AVX2 FMA.
  */
-API void lpc_cd_frame_bounded_avx2(
+static void lpc_cd_coord_avx2(
     const int32_t *x,
     int32_t *y,
     int n,
@@ -526,9 +526,14 @@ API void lpc_cd_frame_bounded_avx2(
     double gamma,
     int sweeps,
     const double *t_sub,
-    const double *w_sub
+    const double *w_sub,
+    const double *xf_ext,
+    const int64_t *u_init_ext,
+    const int64_t *u_min_ext,
+    const int64_t *u_max_ext,
+    double *workspace
 ) {
-    if (s <= 0) {
+    if (s < 0 || (s == 0 && !u_init_ext)) {
         memcpy(y, x, (size_t)n * sizeof(int32_t));
         return;
     }
@@ -537,49 +542,55 @@ API void lpc_cd_frame_bounded_avx2(
 
     const int64_t lim_lo_raw = -(1LL << (bits - 1));
     const int64_t lim_hi_raw = (1LL << (bits - 1)) - 1;
-    const int64_t half = 1LL << (s - 1);
+    const int64_t half = (s > 0) ? (1LL << (s - 1)) : 0;
     const double inv_q = 1.0 / (double)(1LL << s);
 
-    double *xf = (double *)malloc((size_t)(n + 16) * sizeof(double));
-    double *wt = (double *)malloc((size_t)(n + 16) * sizeof(double));
-    double *u_d = (double *)malloc((size_t)(n + 16) * sizeof(double));
-    int64_t *u = (int64_t *)malloc((size_t)(n + 16) * sizeof(int64_t));
-    int64_t *u_min = (int64_t *)malloc((size_t)(n + 16) * sizeof(int64_t));
-    int64_t *u_max = (int64_t *)malloc((size_t)(n + 16) * sizeof(int64_t));
-    double *res = (double *)calloc((size_t)(n + 20), sizeof(double));
-    if (!xf || !wt || !u_d || !u || !u_min || !u_max || !res) {
-        free(xf); free(wt); free(u_d); free(u); free(u_min); free(u_max); free(res);
-        memcpy(y, x, (size_t)n * sizeof(int32_t));
-        return;
-    }
+    /* Reuse the coordinate scratch across both channels and every frame
+     * in a worker batch. The public single-frame entry still owns its buffer. */
+    const size_t stride = (size_t)n + 20;
+    double *mem = workspace ? workspace : malloc(7 * stride * sizeof(double));
+    if (!mem) { memcpy(y, x, (size_t)n * sizeof(*y)); return; }
+    double *xf = mem, *wt = xf + stride, *u_d = wt + stride, *res = u_d + stride;
+    int64_t *u = (int64_t *)(res + stride), *u_min = u + stride, *u_max = u_min + stride;
+    memset(res, 0, stride * sizeof(*res));
 
     for (int i = 0; i < n; i++) {
-        int64_t xi = (int64_t)x[i];
-        xf[i] = (double)xi * inv_q;
         wt[i] = w_sub ? w_sub[i >> 9] : 1.0;
-        int64_t qi = (xi + half - 1 + ((xi >> s) & 1)) >> s;
-        int64_t q_lo = (xi > lim_lo_raw) ? ((lim_lo_raw >> s) + 1) : (lim_lo_raw >> s);
-        int64_t q_hi = (lim_hi_raw >> s);
-        if ((q_hi << s) >= lim_hi_raw && xi < lim_hi_raw) q_hi -= 1;
-        if ((q_lo << s) <= lim_lo_raw && xi > lim_lo_raw) q_lo += 1;
-        if (qi < q_lo) qi = q_lo;
-        if (qi > q_hi) qi = q_hi;
-        u[i] = qi;
-        u_d[i] = (double)qi;
+        if (u_init_ext && u_min_ext && u_max_ext) {
+            xf[i] = xf_ext ? xf_ext[i] : ((double)x[i] * inv_q);
+            u[i] = u_init_ext[i];
+            u_d[i] = (double)u_init_ext[i];
+            u_min[i] = u_min_ext[i];
+            u_max[i] = u_max_ext[i];
+        } else {
+            int64_t xi = (int64_t)x[i];
+            xf[i] = (double)xi * inv_q;
+            int64_t qi = (xi + half - 1 + ((xi >> s) & 1)) >> s;
+            int64_t q_lo = (xi > lim_lo_raw) ? ((lim_lo_raw >> s) + 1) : (lim_lo_raw >> s);
+            int64_t q_hi = (lim_hi_raw >> s);
+            if ((q_hi * (1LL << s)) >= lim_hi_raw && xi < lim_hi_raw) q_hi -= 1;
+            if ((q_lo * (1LL << s)) <= lim_lo_raw && xi > lim_lo_raw) q_lo += 1;
+            if (qi < q_lo) qi = q_lo;
+            if (qi > q_hi) qi = q_hi;
+            u[i] = qi;
+            u_d[i] = (double)qi;
 
-        int64_t lo_i = (int64_t)floor(xf[i]);
-        int64_t hi_i = (int64_t)ceil(xf[i]);
-        if (lo_i < q_lo) lo_i = q_lo;
-        if (hi_i > q_hi) hi_i = q_hi;
-        if (t_sub) {
-            double tol = t_sub[i >> 9];
-            while (lo_i < qi && fabs((double)(lo_i << s) - (double)xi) > tol) lo_i++;
-            while (hi_i > qi && fabs((double)(hi_i << s) - (double)xi) > tol) hi_i--;
+            int64_t lo_i = (int64_t)floor(xf[i]);
+            int64_t hi_i = (int64_t)ceil(xf[i]);
+            if (lo_i < q_lo) lo_i = q_lo;
+            if (hi_i > q_hi) hi_i = q_hi;
+            if (t_sub) {
+                double tol = t_sub[i >> 9];
+                int64_t t_lo = (int64_t)ceil(((double)xi - tol) * inv_q - 1e-12);
+                int64_t t_hi = (int64_t)floor(((double)xi + tol) * inv_q + 1e-12);
+                if (lo_i < t_lo) lo_i = t_lo;
+                if (hi_i > t_hi) hi_i = t_hi;
+            }
+            if (lo_i > qi) lo_i = qi;
+            if (hi_i < qi) hi_i = qi;
+            u_min[i] = lo_i;
+            u_max[i] = hi_i;
         }
-        if (lo_i > qi) lo_i = qi;
-        if (hi_i < qi) hi_i = qi;
-        u_min[i] = lo_i;
-        u_max[i] = hi_i;
     }
 
     if (gamma > 0.0 && n > order + 4) {
@@ -692,13 +703,28 @@ API void lpc_cd_frame_bounded_avx2(
     }
 
     for (int i = 0; i < n; i++) {
-        int64_t val = u[i] << s;
+        int64_t val = u[i] * (1LL << s);
         if (val < lim_lo_raw) val = lim_lo_raw;
         if (val > lim_hi_raw) val = lim_hi_raw;
         y[i] = (int32_t)val;
     }
 
-    free(xf); free(wt); free(u_d); free(u); free(u_min); free(u_max); free(res);
+    if (!workspace) free(mem);
+}
+
+API void lpc_cd_frame_bounded_avx2(
+    const int32_t *x,
+    int32_t *y,
+    int n,
+    int s,
+    int bits,
+    int order,
+    double gamma,
+    int sweeps,
+    const double *t_sub,
+    const double *w_sub
+) {
+    lpc_cd_coord_avx2(x, y, n, s, bits, order, gamma, sweeps, t_sub, w_sub, NULL, NULL, NULL, NULL, NULL);
 }
 
 /* Batch stereo AVX2+FMA3 T_ijh-bounded LPC-CD:
@@ -728,10 +754,20 @@ API void lpc_cd_edges_batch_avx2(
     const double inv_scale2_raw = 1.0 / ((double)(1LL << (bits - 1)) * (double)(1LL << (bits - 1)));
     const double inv_scale2_sub = inv_scale2_raw / 1024.0;
 
-    int32_t *c0 = (int32_t *)malloc(4608 * sizeof(int32_t));
-    int32_t *c1 = (int32_t *)malloc(4608 * sizeof(int32_t));
-    int32_t *y0 = (int32_t *)malloc(4608 * sizeof(int32_t));
-    int32_t *y1 = (int32_t *)malloc(4608 * sizeof(int32_t));
+    int cap = 1;
+    for (int j = 0; j < n_edges; ++j) if (lens[j] > cap) cap = lens[j];
+    double *work = malloc((size_t)(7 * (cap + 20) + 10 * cap) * sizeof(double));
+    if (!work) {
+        /* Optional refinement: leave all original packets selected. */
+        for (int i = 0; i < n_edges; i++) {
+            out_changed[i] = 0; out_d[i] = out_e[i] = 0.0;
+        }
+        return;
+    }
+    double *xf_m = work + 7 * (cap + 20), *xf_s = xf_m + cap;
+    int64_t *um0 = (int64_t *)(xf_s + cap), *umin_m = um0 + cap, *umax_m = umin_m + cap;
+    int64_t *us0 = umax_m + cap, *umin_s = us0 + cap, *umax_s = umin_s + cap;
+    int32_t *c0 = (int32_t *)(umax_s + cap), *c1 = c0 + cap, *y0 = c1 + cap, *y1 = y0 + cap;
     double t0[16], t1[16], wrel[16];
 
     int64_t out_pos = 0;
@@ -767,8 +803,8 @@ API void lpc_cd_edges_batch_avx2(
         int used_cd = 0;
         if (!is_odd) {
             for (int i = 0; i < ns; i++) { c0[i] = src[2 * i]; c1[i] = src[2 * i + 1]; }
-            lpc_cd_frame_bounded_avx2(c0, y0, ns, s, bits, 12, gamma, sweeps, t0, wrel);
-            lpc_cd_frame_bounded_avx2(c1, y1, ns, s, bits, 12, gamma, sweeps, t1, wrel);
+            lpc_cd_coord_avx2(c0, y0, ns, s, bits, 12, gamma, sweeps, t0, wrel, NULL, NULL, NULL, NULL, work);
+            lpc_cd_coord_avx2(c1, y1, ns, s, bits, 12, gamma, sweeps, t1, wrel, NULL, NULL, NULL, NULL, work);
             /* Count how many samples actually flipped away from round_even (skip libFLAC if < 3% flipped!) */
             int flips = 0;
             int64_t half_s = 1LL << (s - 1);
@@ -782,55 +818,102 @@ API void lpc_cd_edges_batch_avx2(
             (void)half_s;
             used_cd = (flips >= 4); /* keep any block where CD actually modified >= 4 samples! */
         } else {
-            used_cd = 1;
-            for (int i = 0; i < ns; i++) {
-                int64_t l = src[2 * i], r = src[2 * i + 1];
-                c0[i] = (int32_t)((l + r) >> 1);
-                c1[i] = (int32_t)(l - r);
-            }
+            int sd = s + 1;
+            int fb = 0;
             double tmid[16], tdiff[16];
             for (int j = 0; j < nsub; j++) {
                 double tm = (t0[j] < t1[j]) ? t0[j] : t1[j];
-                tmid[j] = (0.5 * tm - 0.5 > 0.0) ? (0.5 * tm - 0.5) : 0.0;
+                /* Both coordinates see the exact center, including half-LSB ties. */
+                tmid[j] = 0.5 * tm;
                 tdiff[j] = tm;
             }
-            if (s > 0) lpc_cd_frame_bounded_avx2(c0, y0, ns, s, bits, 12, gamma, sweeps, tmid, wrel);
-            else memcpy(y0, c0, (size_t)ns * sizeof(int32_t));
-            lpc_cd_frame_bounded_avx2(c1, y1, ns, s + 1, bits + 1, 12, gamma, sweeps, tdiff, wrel);
+            const double inv_qm = 1.0 / (double)(1LL << s);
+            const double inv_qs = 1.0 / (double)(1LL << sd);
 
-            int bad = 0;
             for (int i = 0; i < ns; i++) {
                 int64_t l = src[2 * i], r = src[2 * i + 1];
-                int64_t lh = (int64_t)y0[i] + ((int64_t)y1[i] >> 1);
-                int64_t rh = (int64_t)y0[i] - ((int64_t)y1[i] >> 1);
-                int sb = i >> 9;
-                if (((lh >= lim_hi) && (l < lim_hi)) || ((lh <= lim_lo) && (l > lim_lo)) ||
-                    ((rh >= lim_hi) && (r < lim_hi)) || ((rh <= lim_lo) && (r > lim_lo)) ||
-                    lh < lim_lo || lh > lim_hi || rh < lim_lo || rh > lim_hi ||
-                    fabs((double)(lh - l)) > t0[sb] + 1e-9 || fabs((double)(rh - r)) > t1[sb] + 1e-9) {
-                    bad = 1;
+                int64_t m_base = round_even_shift_s(l + r, sd) >> sd;
+                int64_t d_base = round_even_shift_s(l - r, sd) >> sd;
+                int64_t lh0 = (m_base + d_base) * (1LL << s);
+                int64_t rh0 = (m_base - d_base) * (1LL << s);
+                if (((lh0 >= lim_hi) && (l < lim_hi)) || ((lh0 <= lim_lo) && (l > lim_lo)) ||
+                    ((rh0 >= lim_hi) && (r < lim_hi)) || ((rh0 <= lim_lo) && (r > lim_lo)) ||
+                    lh0 < lim_lo || lh0 > lim_hi || rh0 < lim_lo || rh0 > lim_hi) {
+                    fb = 1;
                     break;
                 }
-                dst[2 * i] = (int32_t)lh;
-                dst[2 * i + 1] = (int32_t)rh;
+                c0[i] = (int32_t)((l + r) >> 1);
+                c1[i] = (int32_t)(l - r);
+                int sb = i >> 9;
+                double mu = 0.5 * (double)(l + r);
+                double dl = (double)c1[i];
+                xf_m[i] = mu * inv_qm;
+                xf_s[i] = dl * inv_qs;
+
+                /* In doubled coordinates both bounds are |2q*u - v| <= T.
+                 * Remainders identify the only two bracketing integers without
+                 * four floating-point floor/ceil pairs per stereo sample. */
+                const int64_t step = 1LL << sd;
+                const int64_t fm = (l + r) >> sd, fs = (l - r) >> sd;
+                const int64_t rm = (l + r) - fm * step, rs = (l - r) - fs * step;
+                const double tol = tdiff[sb];
+                int64_t lo_m = fm + (rm > tol);
+                int64_t hi_m = fm + (rm != 0 && step - rm <= tol);
+                int64_t lo_s = fs + (rs > tol);
+                int64_t hi_s = fs + (rs != 0 && step - rs <= tol);
+                int empty_box = (lo_m > hi_m) || (lo_s > hi_s);
+
+                int rail_ok = 0;
+                if (!empty_box) {
+                    int64_t max_abs_s = (-lo_s > hi_s) ? -lo_s : hi_s;
+                    int64_t max_rec = (hi_m + max_abs_s) * (1LL << s);
+                    int64_t min_rec = (lo_m - max_abs_s) * (1LL << s);
+                    int hi_ok = (max_rec < lim_hi) || (max_rec == lim_hi && l == lim_hi && r == lim_hi);
+                    int lo_ok = (min_rec > lim_lo) || (min_rec == lim_lo && l == lim_lo && r == lim_lo);
+                    rail_ok = hi_ok && lo_ok;
+                }
+
+                if (!rail_ok) {
+                    um0[i] = umin_m[i] = umax_m[i] = m_base;
+                    us0[i] = umin_s[i] = umax_s[i] = d_base;
+                } else {
+                    umin_m[i] = lo_m; umax_m[i] = hi_m;
+                    um0[i] = (m_base < lo_m) ? lo_m : ((m_base > hi_m) ? hi_m : m_base);
+                    umin_s[i] = lo_s; umax_s[i] = hi_s;
+                    us0[i] = (d_base < lo_s) ? lo_s : ((d_base > hi_s) ? hi_s : d_base);
+                }
             }
-            if (bad) {
-                used_cd = 0;
-                int sd = s + 1;
-                int fb = 0;
+
+            if (fb) {
+                for (int i = 0; i < ns; i++) { c0[i] = src[2 * i]; c1[i] = src[2 * i + 1]; }
+                lpc_cd_coord_avx2(c0, y0, ns, s, bits, 12, gamma, sweeps, t0, wrel, NULL, NULL, NULL, NULL, work);
+                lpc_cd_coord_avx2(c1, y1, ns, s, bits, 12, gamma, sweeps, t1, wrel, NULL, NULL, NULL, NULL, work);
+                int flips = 0;
+                for (int i = 0; i < ns; i++) {
+                    dst[2 * i] = y0[i]; dst[2 * i + 1] = y1[i];
+                    int64_t q0 = clamp_sq_s(round_even_shift_s((int64_t)c0[i], s), (int64_t)c0[i], s, lim_lo, lim_hi);
+                    int64_t q1 = clamp_sq_s(round_even_shift_s((int64_t)c1[i], s), (int64_t)c1[i], s, lim_lo, lim_hi);
+                    if (y0[i] != q0) flips++;
+                    if (y1[i] != q1) flips++;
+                }
+                used_cd = (flips >= 4);
+            } else {
+                lpc_cd_coord_avx2(c0, y0, ns, s, bits, 12, gamma, sweeps, tmid, wrel, xf_m, um0, umin_m, umax_m, work);
+                lpc_cd_coord_avx2(c1, y1, ns, sd, bits + 1, 12, gamma, sweeps, tdiff, wrel, xf_s, us0, umin_s, umax_s, work);
+                int flips = 0;
                 for (int i = 0; i < ns; i++) {
                     int64_t l = src[2 * i], r = src[2 * i + 1];
+                    int64_t lh = (int64_t)y0[i] + ((int64_t)y1[i] >> 1);
+                    int64_t rh = (int64_t)y0[i] - ((int64_t)y1[i] >> 1);
                     int64_t qm = round_even_shift_s(l + r, sd) >> 1;
                     int64_t qd = round_even_shift_s(l - r, sd);
-                    int64_t lh = qm + (qd >> 1), rh = qm - (qd >> 1);
-                    if (((lh >= lim_hi) && (l < lim_hi)) || ((lh <= lim_lo) && (l > lim_lo)) ||
-                        ((rh >= lim_hi) && (r < lim_hi)) || ((rh <= lim_lo) && (r > lim_lo)) ||
-                        lh < lim_lo || lh > lim_hi || rh < lim_lo || rh > lim_hi) {
-                        fb = 1; break;
-                    }
-                    dst[2 * i] = (int32_t)lh; dst[2 * i + 1] = (int32_t)rh;
+                    int64_t lh0 = qm + (qd >> 1), rh0 = qm - (qd >> 1);
+                    if (lh != lh0) flips++;
+                    if (rh != rh0) flips++;
+                    dst[2 * i] = (int32_t)lh;
+                    dst[2 * i + 1] = (int32_t)rh;
                 }
-                if (fb) quant_sq_avx2(src, dst, ns * 2, s, bits);
+                used_cd = (flips >= 4);
             }
         }
 
@@ -854,7 +937,7 @@ API void lpc_cd_edges_batch_avx2(
         out_pos += ns;
     }
 
-    free(c0); free(c1); free(y0); free(y1);
+    free(work);
 }
 
 /* Ultra-fast C -O3 Shortest-Path DAG DP + 48-step Lagrangian bisection.

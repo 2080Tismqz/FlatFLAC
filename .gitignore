@@ -13,3 +13,9 @@ __pycache__/
 tmp/
 .venv/
 manifest.local.json
+/src/native/dist/
+/src/native/_pyi_build/
+/src/native/flatflac
+*.spec
+*.lib
+*.pdb

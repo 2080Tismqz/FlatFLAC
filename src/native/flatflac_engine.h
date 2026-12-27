@@ -20,6 +20,7 @@ typedef struct {
     int workers;
     int use_joint;
     int use_lpc_cd;
+    int equal_screen;      /* wider pilot neighborhood for rate comparisons */
     int compat_fixed;      /* 1 = strict fixed-blocksize (2048, blocking_strategy=0) compatibility mode */
 } FfEncodeOpts;
 
@@ -36,6 +37,7 @@ typedef struct {
     double gpu_s;
     double cd_s;
     int cd_used;
+    int64_t repair_excess_bytes; /* first measured overrun before final packet swaps */
 } FfEncodeResult;
 
 /* Initialize global persistent GPU context (Vulkan 1.1 / OpenCL) once per process (amortized across batch!) */

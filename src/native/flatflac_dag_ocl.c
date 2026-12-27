@@ -207,22 +207,22 @@ int ocl_dag_estimate_edges(
     int rc = 0;
     if (!b_pcm || !b_st || !b_ln || !b_ks || !b_w || !b_or || !b_od) { rc = -2; goto done; }
 
-    c->SetKernelArg(c->kern, 0, sizeof(cl_mem), &b_pcm);
-    c->SetKernelArg(c->kern, 1, sizeof(cl_mem), &b_st);
-    c->SetKernelArg(c->kern, 2, sizeof(cl_mem), &b_ln);
-    c->SetKernelArg(c->kern, 3, sizeof(cl_mem), &b_ks);
-    c->SetKernelArg(c->kern, 4, sizeof(cl_mem), &b_w);
-    c->SetKernelArg(c->kern, 5, sizeof(int32_t), &n_tasks);
-    c->SetKernelArg(c->kern, 6, sizeof(int32_t), &bits);
-    c->SetKernelArg(c->kern, 7, sizeof(cl_mem), &b_or);
-    c->SetKernelArg(c->kern, 8, sizeof(cl_mem), &b_od);
+    if (c->SetKernelArg(c->kern, 0, sizeof(cl_mem), &b_pcm) != 0) { rc = -6; goto done; }
+    if (c->SetKernelArg(c->kern, 1, sizeof(cl_mem), &b_st) != 0) { rc = -6; goto done; }
+    if (c->SetKernelArg(c->kern, 2, sizeof(cl_mem), &b_ln) != 0) { rc = -6; goto done; }
+    if (c->SetKernelArg(c->kern, 3, sizeof(cl_mem), &b_ks) != 0) { rc = -6; goto done; }
+    if (c->SetKernelArg(c->kern, 4, sizeof(cl_mem), &b_w) != 0) { rc = -6; goto done; }
+    if (c->SetKernelArg(c->kern, 5, sizeof(int32_t), &n_tasks) != 0) { rc = -6; goto done; }
+    if (c->SetKernelArg(c->kern, 6, sizeof(int32_t), &bits) != 0) { rc = -6; goto done; }
+    if (c->SetKernelArg(c->kern, 7, sizeof(cl_mem), &b_or) != 0) { rc = -6; goto done; }
+    if (c->SetKernelArg(c->kern, 8, sizeof(cl_mem), &b_od) != 0) { rc = -6; goto done; }
 
     size_t lsz = 128;
     size_t gsz = (size_t)n_tasks * lsz;
     if (c->EnqueueNDRangeKernel(c->q, c->kern, 1, NULL, &gsz, &lsz, 0, NULL, NULL) != 0) { rc = -3; goto done; }
-    c->Finish(c->q);
-    if (c->EnqueueReadBuffer(c->q, b_or, 1, 0, (size_t)n_tasks * sizeof(uint32_t), out_bytes, 0, NULL, NULL) != 0) { rc = -4; goto done; }
-    if (c->EnqueueReadBuffer(c->q, b_od, 1, 0, (size_t)n_tasks * sizeof(float), out_wd, 0, NULL, NULL) != 0) { rc = -5; goto done; }
+    /* In-order queue: wait only on the second read. */
+    if (c->EnqueueReadBuffer(c->q, b_or, 0, 0, (size_t)n_tasks * sizeof(uint32_t), out_bytes, 0, NULL, NULL) != 0) { rc = -4; goto done; }
+    if (c->EnqueueReadBuffer(c->q, b_od, 1, 0, (size_t)n_tasks * sizeof(float), out_wd, 0, NULL, NULL) != 0) { c->Finish(c->q); rc = -5; goto done; }
 
 done:
     if (b_pcm) c->ReleaseMemObject(b_pcm);

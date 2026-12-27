@@ -1,4 +1,4 @@
-/* FlatFLAC Native C11 Standalone CLI (v2.0.0-trackA)
+/* FlatFLAC Native C11 Standalone CLI
  * Zero Python, Zero NumPy, Zero External SDKs — Single Native Binary for Windows x64 & Linux x86_64.
  * Hardware Backends (runtime dynamic load):
  *   - CPU AVX2 + FMA3 + BMI2 (always built-in, golden reference & multi-threaded audit)
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #endif
 
-#define FLATFLAC_VERSION "1.3.0"
+#define FLATFLAC_VERSION "1.4.0"
 
 /* =========================================================================
  * CLI Options & Help
@@ -59,6 +59,7 @@ typedef struct {
     int write_encoder_tag;
     int use_joint;
     int use_lpc_cd;
+    int equal_screen;
     int compat_fixed;
     int json_out;
     int quiet;
@@ -76,8 +77,9 @@ static void print_help(FILE *f) {
         "  flatflac <encoded.flac> --analyze <reference.flac> [--json]\n\n"
         "Quality & Bitrate Modes (mutually exclusive; default: --auto balanced):\n"
         "  --auto <preset>        Presets: compact (50 dB), balanced (55 dB), quality (60 dB)\n"
-        "  --snr <dB>             Exact whole-track unweighted SNR target (e.g. 55)\n"
-        "  --bitrate <kbps>       Exact decimal kbps target (includes FLAC container framing)\n"
+        "  --snr <dB>             Whole-track SNR floor in dB, actual SNR may be higher\n"
+        "  --bitrate <kbps>       Core ceiling in kbps (42 bytes + frames; excludes tags and seek table)\n"
+        "  --equal-screen         Wider candidate search (+/-3 indices); use cpu for paper runs\n"
         "  --max-bitrate <kbps>   Bitrate ceiling paired with --snr or --auto (zero-rework cap)\n"
         "  --compat               Compatibility mode: fixed 2048 blocksize (blocking_strategy=0,\n"
         "                         no variable-blocksize framing; alias: --fixed-blocksize)\n\n"
@@ -85,11 +87,11 @@ static void print_help(FILE *f) {
         "  --backend <mode>       auto | cpu | vulkan | opencl  (default: auto)\n"
         "  --device <idx>         GPU device index (default: 0)\n"
         "  --list-devices         Print detected CPU/Vulkan/OpenCL hardware as JSON and exit\n"
-        "  -w, --workers <N>      Per-file CPU worker threads (default: auto up to 8)\n\n"
+        "  -w, --workers <N>      Total CPU worker budget, shared by concurrent files (default: up to 8)\n\n"
         "Batch, I/O & Safety:\n"
         "  -o, --output <path>    Output file, directory, or '-' for stdout\n"
         "  -r, --recursive        Recursively process directory preserving folder tree\n"
-        "  -j, --jobs <N>         Concurrent file workers in batch mode (default: 1)\n"
+        "  -j, --jobs <N>         Concurrent files, capped by --workers (default: 1)\n"
         "  --in-place             Atomically replace source file(s)\n"
         "  --skip-existing        Skip when output file already exists\n"
         "  --keep-smaller         Keep original FLAC byte-exact if output is not smaller\n"
@@ -370,7 +372,7 @@ static int run_analyze_mode(const CliOpts *opt) {
 
     DecodeAudit au = {0};
     au.ok = 1; au.md5_ok = 1;
-    ff_audit_pcm_avx2(ref_in.pcm, enc_in.pcm, ref_in.frames, ref_in.channels, ref_in.bits, &au);
+    ff_audit_pcm_avx2(ref_in.pcm, enc_in.pcm, ref_in.frames, ref_in.channels, ref_in.bits, opt->workers, &au);
 
     double dur_s = (double)ref_in.frames / (double)ref_in.sample_rate;
     double enc_kbps = (enc_in.orig_bytes > 0 && dur_s > 0.0) ? ((double)enc_in.orig_bytes * 8.0 / 1000.0 / dur_s) : 0.0;
@@ -531,11 +533,22 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
     eopts.workers = per_file_workers;
     eopts.use_joint = opt->use_joint;
     eopts.use_lpc_cd = opt->use_lpc_cd;
+    eopts.equal_screen = opt->equal_screen;
     eopts.compat_fixed = opt->compat_fixed;
 
     FfEncodeResult eres = {0};
     int rc_enc = ff_encode_trackA(ain.pcm, ain.frames, ain.sample_rate, ain.channels, ain.bits,
                                   &eopts, &eres, err, sizeof(err));
+    const int limited = opt->mode == 0 || opt->max_bitrate_kbps > 0.0;
+    const int64_t budget = opt->mode == 0 ? eopts.budget_bytes : eopts.max_bytes;
+    size_t core_bytes = eres.flac_len;
+    /* Authoritative check after reframing, including mono and very short files. */
+    if (!rc_enc && limited && (int64_t)core_bytes > budget) {
+        snprintf(err, sizeof(err), "No feasible encode within core budget (%lld bytes, candidate %zu). Increase bitrate.",
+                 (long long)budget, core_bytes);
+        ff_encode_result_free(&eres);
+        rc_enc = 3;
+    }
     if (rc_enc != 0) {
         out_lock();
         if (opt->json_out) {
@@ -557,7 +570,7 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
 
     char enc_tag[128] = {0};
     if (opt->write_encoder_tag) {
-        snprintf(enc_tag, sizeof(enc_tag), opt->compat_fixed ? "FlatFLAC %s (%s,compat)" : "FlatFLAC %s (%s)",
+        snprintf(enc_tag, sizeof(enc_tag), opt->compat_fixed ? "FlatFLAC %s (%s,compat-2048)" : "FlatFLAC %s (%s)",
                  FLATFLAC_VERSION, opt->mode_label);
     }
 
@@ -585,12 +598,26 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
         } else if (!is_stdin) {
             ff_read_whole_file(in_path, &orig_raw, &orig_raw_len);
         }
-        if (orig_raw && orig_raw_len > 0) {
+        /* A kept source has its own metadata. Count only its real frame area. */
+        size_t orig_core = orig_raw_len;
+        if (orig_raw && orig_raw_len >= 42 && !memcmp(orig_raw, "fLaC", 4)) {
+            size_t off = 4;
+            while (off <= orig_raw_len - 4) {
+                unsigned last = orig_raw[off] & 128;
+                size_t len = ((size_t)orig_raw[off+1] << 16) | ((size_t)orig_raw[off+2] << 8) | orig_raw[off+3];
+                off += 4;
+                if (len > orig_raw_len - off) break;
+                off += len;
+                if (last) { orig_core = orig_raw_len - off + 42; break; }
+            }
+        }
+        if (orig_raw && orig_raw_len > 0 && (!limited || (int64_t)orig_core <= budget)) {
+            core_bytes = orig_core;
             free(final_buf);
             final_buf = orig_raw;
             final_len = orig_raw_len;
             kept_original = 1;
-        }
+        } else free(orig_raw);
     }
 
     /* Optional in-process libFLAC CRC/MD5 decode + multi-threaded AVX2+FMA3 audit (--verify) */
@@ -599,7 +626,7 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
     double verify_ms = 0.0;
     if (opt->verify) {
         double tv0 = ff_now_sec();
-        int rc_v = ff_verify_and_score_flac(final_buf, final_len, ain.pcm, ain.frames, ain.channels, ain.bits, &au);
+        int rc_v = ff_verify_and_score_flac(final_buf, final_len, ain.pcm, ain.frames, ain.channels, ain.bits, per_file_workers, &au);
         verify_ms = (ff_now_sec() - tv0) * 1000.0;
         verify_ran = 1;
         if (rc_v != 0 || !au.ok || !au.md5_ok || au.new_clips > 0 || au.t_viol_samples > 0) {
@@ -679,6 +706,10 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
                eres.capped_by_max_bitrate ? "true" : "false",
                opt->compat_fixed ? "true" : "false",
                eres.seconds, tot_s, enc_rt, rt, eres.gpu_s, eres.cd_s, eres.cd_used);
+        printf(",\"core_bytes\":%zu,\"budget_bytes\":%lld,\"equal_screen\":%s",
+               core_bytes, (long long)budget, opt->equal_screen ? "true" : "false");
+        printf(",\"repair_excess_bytes\":%lld", kept_original ? 0LL : (long long)eres.repair_excess_bytes);
+        printf(",\"workers\":%d", per_file_workers);
         if (verify_ran) {
             printf(",\"verified\":true,\"md5_ok\":true,\"snr_db\":%.4f,\"seg_snr_db\":%.4f,"
                    "\"p01_db\":%.4f,\"p10_db\":%.4f,\"worst512_db\":%.4f,\"weighted_d\":%.8e,"
@@ -689,10 +720,14 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
         printf("}\n");
         fflush(stdout);
     } else if (!opt->quiet) {
-        fprintf(stderr, "[OK] %s -> %s | %.1f kbps (%.1f%% saved) | %s | %.2fs (%.1fx RT, enc %.1fx)",
-                in_path, out_path, out_kbps, sav_pct,
+        fprintf(stderr, "[OK] %s -> %s | %.2f -> %.2f MiB | %.1f kbps (%+.1f%%) | %s | %.2fs (%.1fx RT, enc %.1fx)",
+                in_path, out_path, (double)ain.orig_bytes / 1048576.0, (double)final_len / 1048576.0,
+                out_kbps, -sav_pct,
                 kept_original ? "kept-original" : eres.backend_used, tot_s, rt, enc_rt);
         if (eres.capped_by_max_bitrate) fprintf(stderr, " [capped]");
+        if (!kept_original && eres.repair_excess_bytes > 0)
+            fprintf(stderr, " | core budget: %lld B over before repair, %lld B left",
+                    (long long)eres.repair_excess_bytes, (long long)(budget - (int64_t)core_bytes));
         if (verify_ran) {
             fprintf(stderr, " | VERIFY PASS SNR=%.2f dB P01=%.2f dB clips=0 Tviol=0 (%.0fms, avx2=%.1fms)",
                     au.snr_db, au.p01_db, verify_ms, au.audit_ms);
@@ -803,19 +838,19 @@ static int flatflac_main(int argc, char **argv) {
             if (opt.mode_set) { fprintf(stderr, "flatflac: --auto/--snr/--bitrate are mutually exclusive\n"); return 2; }
             opt.mode = 2; opt.mode_set = 1;
             opt.target_snr_db = atof(argv[i]);
-            if (opt.target_snr_db <= 10.0 || opt.target_snr_db > 130.0) { fprintf(stderr, "flatflac: invalid --snr %.2f\n", opt.target_snr_db); return 2; }
-            snprintf(opt.mode_label, sizeof(opt.mode_label), "snr:%.1fdB", opt.target_snr_db);
+            if (!isfinite(opt.target_snr_db) || opt.target_snr_db <= 10.0 || opt.target_snr_db > 130.0) { fprintf(stderr, "flatflac: invalid --snr %.2f\n", opt.target_snr_db); return 2; }
+            snprintf(opt.mode_label, sizeof(opt.mode_label), "snr:%.2fdB", opt.target_snr_db);
         } else if (strcmp(a, "--bitrate") == 0) {
             if (++i >= argc) { fprintf(stderr, "flatflac: missing value for --bitrate\n"); return 2; }
             if (opt.mode_set) { fprintf(stderr, "flatflac: --auto/--snr/--bitrate are mutually exclusive\n"); return 2; }
             opt.mode = 0; opt.mode_set = 1;
             opt.target_bitrate_kbps = atof(argv[i]);
-            if (opt.target_bitrate_kbps <= 32.0 || opt.target_bitrate_kbps > 10000.0) { fprintf(stderr, "flatflac: invalid --bitrate %.2f\n", opt.target_bitrate_kbps); return 2; }
+            if (!isfinite(opt.target_bitrate_kbps) || opt.target_bitrate_kbps <= 32.0 || opt.target_bitrate_kbps > 10000.0) { fprintf(stderr, "flatflac: invalid --bitrate %.2f\n", opt.target_bitrate_kbps); return 2; }
             snprintf(opt.mode_label, sizeof(opt.mode_label), "bitrate:%.0fk", opt.target_bitrate_kbps);
         } else if (strcmp(a, "--max-bitrate") == 0) {
             if (++i >= argc) { fprintf(stderr, "flatflac: missing value for --max-bitrate\n"); return 2; }
             opt.max_bitrate_kbps = atof(argv[i]);
-            if (opt.max_bitrate_kbps <= 32.0) { fprintf(stderr, "flatflac: invalid --max-bitrate %.2f\n", opt.max_bitrate_kbps); return 2; }
+            if (!isfinite(opt.max_bitrate_kbps) || opt.max_bitrate_kbps > 10000.0 || opt.max_bitrate_kbps <= 32.0) { fprintf(stderr, "flatflac: invalid --max-bitrate %.2f\n", opt.max_bitrate_kbps); return 2; }
         } else if (strcmp(a, "--backend") == 0) {
             if (++i >= argc) { fprintf(stderr, "flatflac: missing argument for --backend\n"); return 2; }
             if (strcmp(argv[i], "auto") == 0) opt.backend = FF_BACKEND_AUTO;
@@ -864,6 +899,8 @@ static int flatflac_main(int argc, char **argv) {
             opt.use_joint = 0;
         } else if (strcmp(a, "--no-cd") == 0) {
             opt.use_lpc_cd = 0;
+        } else if (strcmp(a, "--equal-screen") == 0) {
+            opt.equal_screen = 1;
         } else if (strcmp(a, "--compat") == 0 || strcmp(a, "--fixed-blocksize") == 0) {
             opt.compat_fixed = 1;
         } else if (strcmp(a, "--json") == 0) {
@@ -927,6 +964,7 @@ static int flatflac_main(int argc, char **argv) {
         qsort(files.items, (size_t)files.count, sizeof(char *), cmp_str_ptr);
 
         int nj = (opt.jobs < files.count) ? opt.jobs : files.count;
+        if (nj > opt.workers) nj = opt.workers;
         int pfw = opt.workers / nj;
         if (pfw < 1) pfw = 1;
         BatchState bs = { &opt, &files, pfw, 0, 0, 0 };

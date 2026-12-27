@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0
+
+- Double-click a queue row to reveal its source file. The conflict dialog now has readable dark colors and localized controls, including expanded details.
+
+- Cap the savings credited to each final packet swap at the remaining byte deficit. The CLI reports the initial excess in JSON as `repair_excess_bytes`. Hover over the output bitrate in the GUI to inspect the core byte budget and any final correction.
+
+- Compare input and output file sizes per track and in the queue total. Auto selects the default GPU without inheriting a manual device index.
+- Expand folder imports into a checkable queue, run concurrent tracks under a shared worker budget and show active jobs. Limit CLI batch and verification workers accordingly.
+- Add numbered collision handling with one confirmation dialog, a reset to `flatflac_output`, and GPU selection by device name. The GUI custom SNR range starts at the 30.79 dB quantization estimate.
+
+- Improve the advanced panel on high-DPI displays with separate step buttons, readable numbers and a two-row options grid. Keep skip and overwrite mutually exclusive. Synchronize device indices and show the start of long commands while copying the full path.
+- Keep the exact half-integer stereo midpoint during bounded LPC coordinate descent. The per-channel error checks still apply at the PCM rails.
+- Measure the selected FLAC packets again after refinement. Repair over-budget selections where possible and reject infeasible encodes before writing. JSON exposes `core_bytes`, `budget_bytes` and `equal_screen`.
+- Reuse scratch space in AVX2 workers, batch Vulkan dispatches and reduce OpenCL synchronization. The GPU screens candidates. Final decisions use measured FLAC bytes on the CPU.
+- Add the optional `--equal-screen` research search. The default search radius remains one. Use `--compat` for older hardware or Android decoders requiring fixed 2048-sample frames.
+- Build the native CLI and desktop app from this tree on Windows. Add reproducible signal, budget and cross-decoder tests in `src/native/test_limits.py`.
+
 ## 1.3.0 (2026-12-26)
 
 - **Pure-C11 Zero-Python Native CLI (`flatflac.exe` / Linux `flatflac` ELF)**:
@@ -13,7 +30,7 @@
 - **Fixed-2048 Compatibility Mode (`--compat` / `--fixed-blocksize`)**:
   - Emits strict `blocking_strategy = 0`, `min_blocksize == max_blocksize == 2048` frames with sequential UTF-8 frame numbering and byte-exact `SEEKTABLE` for legacy car head-units and hardware players (`45–95× RT`, still beating v1.1/v1.2 by `−0.16%` to `−0.45%`).
 - **Multi-Threaded AVX2+FMA3 Auditor (`--analyze <ref>` & `--verify`) + `--list-devices`**:
-  - In-process `libFLAC` CRC/MD5 check + 8-thread AVX2+FMA3 distortion, clip, and $T_{ijh}$ audit runs in **9–15 ms** (`>13,000× RT`, ~0.4 s total including dual-track decode).
+  - In-process `libFLAC` CRC/MD5 check + up to 8 threads for AVX2+FMA3 distortion, clip, and $T_{ijh}$ audit runs in **9–15 ms** (`>13,000× RT`, ~0.4 s total including dual-track decode).
 - **Minimalist Cross-Platform GUI 1.3.0 + New Project Icon + Standalone Win64 & Split Linux `.deb` Packages**:
   - Redesigned GUI from scratch in a dark-obsidian + electric-cyan aesthetic matching the new FlatFLAC icon: drag-and-drop multi-file/folder queue, 1-click quality presets, inline **CPU / GPU (Vulkan / OpenCL)** hardware selector with auto-detected GPU names, `--compat` toggle, collapsible Advanced drawer, and integrated **Analyze** KPI dashboard.
   - Windows `flatflac-1.3.0-win64-standalone.zip` (~21.9 MB) now bundles Python 3.12 + trimmed PyQt6 (zero environment setup needed on target PCs); Linux ships split `flatflac_1.3.0-1_amd64.deb` (headless CLI) and `flatflac-desktop_1.3.0-1_amd64.deb` (CLI + GUI + icon + `.desktop`).

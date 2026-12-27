@@ -76,6 +76,9 @@ enum {
     VK_QUEUE_COMPUTE_BIT = 0x00000002,
     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT = 0x00000001,
     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT = 0x00000002,
+    VK_ACCESS_SHADER_WRITE_BIT = 0x40,
+    VK_ACCESS_HOST_READ_BIT = 0x2000,
+    VK_PIPELINE_STAGE_HOST_BIT = 0x4000,
     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT = 0x00000004,
     VK_BUFFER_USAGE_TRANSFER_SRC_BIT = 0x00000001,
     VK_BUFFER_USAGE_TRANSFER_DST_BIT = 0x00000002,
@@ -492,9 +495,9 @@ API int vk_dag_estimate_edges(
 
     /* Upload staging -> DEVICE_LOCAL GDDR5 VRAM ONCE, then dispatch chunks! */
     const int32_t CHUNK = 32768;
-    for (int32_t base = 0; base < n_tasks; base += CHUNK) {
-        int32_t cnt = n_tasks - base;
-        if (cnt > CHUNK) cnt = CHUNK;
+    /* Batch disjoint workgroups, keeping a bounded submission for display GPUs. */
+    const int32_t batch = 4 * CHUNK;
+    for (int32_t base = 0; base < n_tasks; base += batch) {
 
         c->ResetCommandBuffer(c->cbuf, 0);
         VkCommandBufferBeginInfo cbbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, NULL };
@@ -511,9 +514,17 @@ API int vk_dag_estimate_edges(
 
         c->CmdBindPipeline(c->cbuf, VK_PIPELINE_BIND_POINT_COMPUTE, c->pipe);
         c->CmdBindDescriptorSets(c->cbuf, VK_PIPELINE_BIND_POINT_COMPUTE, c->pl, 0, 1, &c->dset, 0, NULL);
-        int32_t pc[4] = { n_tasks, bits, base, 0 };
-        c->CmdPushConstants(c->cbuf, c->pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, pc);
-        c->CmdDispatch(c->cbuf, (uint32_t)cnt, 1, 1);
+        for (int32_t j = base; j < n_tasks && j < base + batch; j += CHUNK) {
+            int32_t cnt = n_tasks - j;
+            if (cnt > CHUNK) cnt = CHUNK;
+            int32_t pc[4] = { n_tasks, bits, j, 0 };
+            c->CmdPushConstants(c->cbuf, c->pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, pc);
+            c->CmdDispatch(c->cbuf, (uint32_t)cnt, 1, 1);
+        }
+        VkMemoryBarrier visible = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL,
+                                    VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT };
+        c->CmdPipelineBarrier(c->cbuf, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                              0, 1, &visible, 0, NULL, 0, NULL);
         if (c->EndCommandBuffer(c->cbuf) != VK_SUCCESS) return -31;
 
         c->ResetFences(c->dev, 1, &c->fence);

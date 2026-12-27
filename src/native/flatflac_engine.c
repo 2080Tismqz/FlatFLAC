@@ -55,10 +55,9 @@ static int g_ocl_dev_idx = -1;
 static char g_ocl_name[256] = {0};
 
 #ifdef _WIN32
-static CRITICAL_SECTION g_gpu_cs;
-static int g_gpu_cs_ready = 0;
-static void gpu_lock(void) { if (!g_gpu_cs_ready) { InitializeCriticalSection(&g_gpu_cs); g_gpu_cs_ready = 1; } EnterCriticalSection(&g_gpu_cs); }
-static void gpu_unlock(void) { LeaveCriticalSection(&g_gpu_cs); }
+static SRWLOCK g_gpu_cs = SRWLOCK_INIT;
+static void gpu_lock(void) { AcquireSRWLockExclusive(&g_gpu_cs); }
+static void gpu_unlock(void) { ReleaseSRWLockExclusive(&g_gpu_cs); }
 #else
 static pthread_mutex_t g_gpu_mtx = PTHREAD_MUTEX_INITIALIZER;
 static void gpu_lock(void) { pthread_mutex_lock(&g_gpu_mtx); }
@@ -208,6 +207,7 @@ typedef struct {
     int cap;
     int32_t *ht;   /* slot -> index in items[], or -1 */
     int ht_mask;
+    int split_parity;
 } EdgeStore;
 
 static inline uint64_t edge_key(int32_t g0, int32_t g1, int32_t k) {
@@ -219,6 +219,7 @@ static inline uint32_t hash64(uint64_t x) {
 }
 
 static void es_init(EdgeStore *s, int init_cap) {
+    s->split_parity = 0;
     int p2 = 1024;
     while (p2 < init_cap * 2) p2 <<= 1;
     s->items = (EdgeOpt *)malloc((size_t)init_cap * sizeof(EdgeOpt));
@@ -320,6 +321,8 @@ static int cmp_task3(const void *a, const void *b) {
     const Task3 *ta = (const Task3 *)a, *tb = (const Task3 *)b;
     int32_t la = ta->g1 - ta->g0, lb = tb->g1 - tb->g0;
     if (la != lb) return (la > lb) - (la < lb);
+    int oa = (ta->k & 1), ob = (tb->k & 1);
+    if (oa != ob) return oa - ob;
     if (ta->g0 != tb->g0) return (ta->g0 > tb->g0) - (ta->g0 < tb->g0);
     if (ta->g1 != tb->g1) return (ta->g1 > tb->g1) - (ta->g1 < tb->g1);
     return (ta->k > tb->k) - (ta->k < tb->k);
@@ -489,7 +492,8 @@ static void meter_tasks_parallel(
     while (i < nu) {
         int32_t bs = (uniq[i].g1 - uniq[i].g0) * 512;
         int j = i;
-        while (j < nu && (uniq[j].g1 - uniq[j].g0) * 512 == bs) j++;
+        int odd0 = (uniq[i].k & 1);
+        while (j < nu && (uniq[j].g1 - uniq[j].g0) * 512 == bs && (!es->split_parity || (uniq[j].k & 1) == odd0)) j++;
         /* Separate full-size and tail frames within [i..j) */
         int full_end = j;
         for (int k = i; k < full_end; ) {
@@ -1051,6 +1055,7 @@ int ff_encode_trackA(
 
     EdgeStore es;
     es_init(&es, G * 12 + 1024);
+    es.split_parity = opts->equal_screen;
 
     /* Fast 25%-sampled base-block lossless pre-check */
     TaskVec tv;
@@ -1238,6 +1243,7 @@ int ff_encode_trackA(
     /* =====================================================================
      * STAGE 1: Multi-Blocksize DAG (or Fixed-2048 Compat) Screening
      * ===================================================================== */
+    const int radius = opts->equal_screen ? 3 : 1;
     if (use_gpu != 0) {
         TaskVec gtv; tv_init(&gtv, G * 12 + 1024);
         if (compat) {
@@ -1303,7 +1309,7 @@ int ff_encode_trackA(
 #ifdef _WIN32
         HANDLE gth = CreateThread(NULL, 0, async_gpu_thread, &gj, 0, NULL);
 #else
-        pthread_t gth; pthread_create(&gth, NULL, async_gpu_thread, &gj);
+        pthread_t gth; int started = pthread_create(&gth, NULL, async_gpu_thread, &gj) == 0;
 #endif
         tv.count = 0;
         for (int i = 0; i < n_base; i++) {
@@ -1326,11 +1332,18 @@ int ff_encode_trackA(
         meter_tasks_parallel(&es, x, n, fs, bits, w512, &tv, stage1_prof, 0, 0, workers);
 
 #ifdef _WIN32
-        WaitForSingleObject(gth, INFINITE); CloseHandle(gth);
+        if (gth) { WaitForSingleObject(gth, INFINITE); CloseHandle(gth); } else async_gpu_thread(&gj);
 #else
-        pthread_join(gth, NULL);
+        if (started) pthread_join(gth, NULL); else async_gpu_thread(&gj);
 #endif
         res->gpu_s = gj.elapsed_s;
+        if (gj.rc != 0) {
+            /* Never feed uninitialized GPU estimates to the solver. */
+            free(g_st); free(g_ln); free(g_ks); free(w_f32); free(est_r); free(est_d); tv_free(&gtv);
+            snprintf(res->backend_used, sizeof(res->backend_used),
+                     "cpu-avx2 (GPU dispatch failed %d)", gj.rc);
+            goto cpu_screen;
+        }
 
         /* Per-blocksize calibration */
         double *rl_arr = (double *)malloc((size_t)(ng + 1) * sizeof(double)); int nl = 0;
@@ -1402,13 +1415,14 @@ int ff_encode_trackA(
             const EdgeOpt *eo = &gpu_es.items[gcsr.opt_es_idx[po[i]]];
             int cv = edge_cap_c(eo->g0, eo->g1, T_sub, peak_sub, bits);
             int kc = (eo->k > 0) ? eo->k : (int)llround(EDGE_CENTER(eo->g0, eo->g1));
-            for (int d = -1; d <= 1; d++) tv_push(&tv, eo->g0, eo->g1, clamp_k((double)kc, d, cv, min_lossy_k));
+            for (int d = -radius; d <= radius; d++) tv_push(&tv, eo->g0, eo->g1, clamp_k((double)kc, d, cv, min_lossy_k));
         }
         meter_tasks_parallel(&es, x, n, fs, bits, w512, &tv, stage1_prof, 0, 0, workers);
 
         free(keep); free(pe); free(po); csr_free(&gcsr); es_free(&gpu_es);
         free(g_st); free(g_ln); free(g_ks); free(w_f32); free(est_r); free(est_d); tv_free(&gtv);
     } else {
+cpu_screen:
         /* Pure CPU AVX2: either Fixed-2048 Compat chain OR Sparse Multi-Phase DAG */
         tv.count = 0;
         for (int i = 0; i < n_base; i++) {
@@ -1417,7 +1431,7 @@ int ff_encode_trackA(
             double c_val = EDGE_CENTER(g0, g1);
             tv_push(&tv, g0, g1, cv);
             if (c_val <= min_lossy_k + 3.5) tv_push(&tv, g0, g1, 0);
-            for (int d = -1; d <= 1; d++) tv_push(&tv, g0, g1, clamp_k(c_val, d, cv, min_lossy_k));
+            for (int d = -radius; d <= radius; d++) tv_push(&tv, g0, g1, clamp_k(c_val, d, cv, min_lossy_k));
         }
         if (!compat) {
             const int Ls[3] = {8, 6, 4};
@@ -1431,7 +1445,7 @@ int ff_encode_trackA(
                         int cv = edge_cap_c(g0, g1, T_sub, peak_sub, bits);
                         double c_val = EDGE_CENTER(g0, g1);
                         if (c_val <= min_lossy_k + 3.5) tv_push(&tv, g0, g1, 0);
-                        for (int d = -1; d <= 1; d++) tv_push(&tv, g0, g1, clamp_k(c_val, d, cv, min_lossy_k));
+                        for (int d = -radius; d <= radius; d++) tv_push(&tv, g0, g1, clamp_k(c_val, d, cv, min_lossy_k));
                     }
                 }
             }
@@ -1442,7 +1456,7 @@ int ff_encode_trackA(
                     int cv = edge_cap_c(g0, g1, T_sub, peak_sub, bits);
                     double c_val = EDGE_CENTER(g0, g1);
                     if (c_val <= min_lossy_k + 3.5) tv_push(&tv, g0, g1, 0);
-                    for (int d = -1; d <= 1; d++) tv_push(&tv, g0, g1, clamp_k(c_val, d, cv, min_lossy_k));
+                    for (int d = -radius; d <= radius; d++) tv_push(&tv, g0, g1, clamp_k(c_val, d, cv, min_lossy_k));
                 }
             }
         }
@@ -1608,9 +1622,28 @@ int ff_encode_trackA(
         }
     }
 
+    /* Reprice paths containing screening-only packets before LPC-CD. */
+    for (int mat = 0; mat < 6; mat++) {
+        tv.count = 0;
+        for (int i = 0; i < plen1; i++) {
+            const EdgeOpt *eo = &es.items[path1[i]];
+            if (eo->pkt == NULL) tv_push(&tv, eo->g0, eo->g1, eo->k);
+        }
+        if (tv.count == 0) break;
+        meter_tasks_parallel(&es, x, n, fs, bits, w512, &tv, 1, 0, 1, workers);
+        lam1 = solve_es_dag(&es, G, header_bytes, solve_mode, budget_bytes, e_ceil, path1, &plen1, &tr1, &td1);
+    }
+
     /* =====================================================================
      * STAGE 3: AVX2+FMA3 T_ijh-Hard-Bounded LPC-CD + Leaf Lagrangian RDO
      * ===================================================================== */
+    if (plen1 <= 0) {
+        snprintf(err_buf, err_cap, "No feasible path within the requested budget. Increase bitrate.");
+        free(path1); free(dyn_mask); free(flux);
+        tv_free(&tv); es_free(&es);
+        free(w512); free(T_sub); free(peak_sub); free(base_512); free(w_pref); free(mono_dup);
+        return 3;
+    }
     double t_cd0 = ff_now_sec();
     int L_n = plen1;
     int32_t **cd_pcms = (int32_t **)calloc((size_t)L_n, sizeof(int32_t *));
@@ -1871,16 +1904,12 @@ int ff_encode_trackA(
     }
     res->cd_s = ff_now_sec() - t_cd0;
 
-    /* Materialize any missing packets on final_choice */
-    tv.count = 0;
-    for (int li = 0; li < L_n; li++) {
-        if (!use_cd_leaf[li] && es.items[final_choice[li]].pkt == NULL) {
-            const EdgeOpt *eo = &es.items[final_choice[li]];
-            tv_push(&tv, eo->g0, eo->g1, eo->k);
-        }
+    if (solve_mode == 2 && opts->max_bytes > 0) {
+        budget_bytes = opts->max_bytes;
+        solve_mode = 0; /* Enforce the cap even if the initial SNR path fit. */
     }
-    if (tv.count > 0) {
-        meter_tasks_parallel(&es, x, n, fs, bits, w512, &tv, 1, 0, 1, workers);
+    /* Repair the true byte cost, using only already encoded alternatives. */
+    for (int mat_l = 0; mat_l < 4; mat_l++) {
         tv.count = 0;
         for (int li = 0; li < L_n; li++) {
             if (!use_cd_leaf[li] && es.items[final_choice[li]].pkt == NULL) {
@@ -1888,12 +1917,75 @@ int ff_encode_trackA(
                 tv_push(&tv, eo->g0, eo->g1, eo->k);
             }
         }
-        if (tv.count > 0) meter_tasks_parallel(&es, x, n, fs, bits, w512, &tv, stage1_prof, 0, 1, workers);
+        if (tv.count > 0) {
+            meter_tasks_parallel(&es, x, n, fs, bits, w512, &tv, 1, 0, 1, workers);
+            tv.count = 0;
+            for (int li = 0; li < L_n; li++) {
+                if (!use_cd_leaf[li] && es.items[final_choice[li]].pkt == NULL) {
+                    const EdgeOpt *eo = &es.items[final_choice[li]];
+                    tv_push(&tv, eo->g0, eo->g1, eo->k);
+                }
+            }
+            if (tv.count > 0) meter_tasks_parallel(&es, x, n, fs, bits, w512, &tv, stage1_prof, 0, 1, workers);
+        }
+        if (solve_mode != 0) break;
+        int64_t act_tot = header_bytes;
+        for (int li = 0; li < L_n; li++) {
+            act_tot += use_cd_leaf[li] ? cd_rs[li] : es.items[final_choice[li]].r;
+        }
+        if (act_tot <= budget_bytes) break;
+        if (opts->mode == 2) res->capped_by_max_bitrate = 1;
+        int64_t excess = act_tot - budget_bytes;
+        if (!res->repair_excess_bytes) res->repair_excess_bytes = excess;
+        while (excess > 0) {
+            int best_li = -1, best_id = -1;
+            double best_pen = 1e300;
+            int64_t best_save = 0;
+            for (int li = 0; li < L_n; li++) {
+                int64_t cur_r = use_cd_leaf[li] ? cd_rs[li] : es.items[final_choice[li]].r;
+                double  cur_d = use_cd_leaf[li] ? cd_ds[li] : es.items[final_choice[li]].d;
+                const EdgeOpt *p_eo = &es.items[path1[li]];
+                int cv = edge_cap_c(p_eo->g0, p_eo->g1, T_sub, peak_sub, bits);
+                for (int k2 = 0; k2 <= cv; k2++) {
+                    int id = es_find(&es, p_eo->g0, p_eo->g1, k2);
+                    if (id >= 0 && es.items[id].pkt != NULL && es.items[id].r < cur_r) {
+                        int64_t sv = cur_r - es.items[id].r;
+                        double dd = (es.items[id].d > cur_d) ? (es.items[id].d - cur_d) : 0.0;
+                        /* The final pass cannot spend surplus bytes. Among swaps
+                         * that close the deficit, prefer the smallest increase in D. */
+                        int64_t useful = sv < excess ? sv : excess;
+                        double pen = dd / (double)useful;
+                        if (pen < best_pen) { best_pen = pen; best_li = li; best_id = id; best_save = sv; }
+                    }
+                }
+            }
+            if (best_li < 0) break;
+            if (use_cd_leaf[best_li]) { use_cd_leaf[best_li] = 0; if (res->cd_used > 0) res->cd_used--; }
+            final_choice[best_li] = best_id;
+            excess -= best_save;
+        }
+        if (excess > 0) {
+            memcpy(final_choice, path1, (size_t)L_n * sizeof(int32_t));
+            memset(use_cd_leaf, 0, (size_t)L_n);
+            res->cd_used = 0;
+            /* The next pass also materializes any uncached fallback. */
+        }
     }
 
     /* =====================================================================
      * STAGE 4: Single-Call AVX2 Final Quantize + Pure-C Reframe + RFC 1321 MD5
      * ===================================================================== */
+    for (int li = 0; li < L_n; li++) {
+        if (use_cd_leaf[li] ? !cd_pkts[li] : !es.items[final_choice[li]].pkt) {
+            snprintf(err_buf, err_cap, "Could not materialize a complete frame path.");
+            for (int i = 0; i < L_n; ++i) { free(cd_pcms[i]); free(cd_pkts[i]); }
+            free(cd_pcms); free(cd_pkts); free(cd_plens); free(cd_rs); free(cd_ds); free(cd_es);
+            free(final_choice); free(use_cd_leaf); free(path1); free(dyn_mask); free(flux);
+            tv_free(&tv); es_free(&es);
+            free(w512); free(T_sub); free(peak_sub); free(base_512); free(w_pref); free(mono_dup);
+            return 3;
+        }
+    }
     int32_t *y_pcm = (int32_t *)malloc((size_t)n * 2 * sizeof(int32_t));
     int64_t *q_st = (int64_t *)malloc((size_t)L_n * sizeof(int64_t));
     int32_t *q_ln = (int32_t *)malloc((size_t)L_n * sizeof(int32_t));

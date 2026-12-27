@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+
+See the [native CLI and GUI changes](../CHANGELOG.md#140) for this release.
+
 ## 1.3.0 (2026-12-26)
 
 - **Pure-C11 Zero-Python Native CLI (`flatflac.exe` / Linux `flatflac` ELF)**:

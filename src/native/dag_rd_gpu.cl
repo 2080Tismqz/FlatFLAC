@@ -287,13 +287,53 @@ inline uint estimate_one_channel_bits(
             r_loc[lag] = fma(x0, xl, r_loc[lag]);
         }
     }
-    for (int lag = 0; lag <= LPC_ORD; lag++) {
-        sh_f[lid] = r_loc[lag];
-        barrier(CLK_LOCAL_MEM_FENCE);
-        for (uint off = WG_SZ >> 1; off > 0; off >>= 1) { if (lid < off) sh_f[lid] += sh_f[lid + off]; barrier(CLK_LOCAL_MEM_FENCE); }
-        if (lid == 0u) sh_R[lag] = sh_f[0];
+    // Reduce four lags per barrier tree. Each lag retains the scalar addition order.
+    sh_f[0 * WG_SZ + lid] = r_loc[0];
+    sh_f[1 * WG_SZ + lid] = r_loc[1];
+    sh_f[2 * WG_SZ + lid] = r_loc[2];
+    sh_f[3 * WG_SZ + lid] = r_loc[3];
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (uint off = WG_SZ >> 1; off > 0; off >>= 1) {
+        if (lid < off) {
+            sh_f[0 * WG_SZ + lid] += sh_f[0 * WG_SZ + lid + off];
+            sh_f[1 * WG_SZ + lid] += sh_f[1 * WG_SZ + lid + off];
+            sh_f[2 * WG_SZ + lid] += sh_f[2 * WG_SZ + lid + off];
+            sh_f[3 * WG_SZ + lid] += sh_f[3 * WG_SZ + lid + off];
+        }
         barrier(CLK_LOCAL_MEM_FENCE);
     }
+    if (lid < 4u) sh_R[0 + lid] = sh_f[lid * WG_SZ];
+    barrier(CLK_LOCAL_MEM_FENCE);
+    sh_f[0 * WG_SZ + lid] = r_loc[4];
+    sh_f[1 * WG_SZ + lid] = r_loc[5];
+    sh_f[2 * WG_SZ + lid] = r_loc[6];
+    sh_f[3 * WG_SZ + lid] = r_loc[7];
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (uint off = WG_SZ >> 1; off > 0; off >>= 1) {
+        if (lid < off) {
+            sh_f[0 * WG_SZ + lid] += sh_f[0 * WG_SZ + lid + off];
+            sh_f[1 * WG_SZ + lid] += sh_f[1 * WG_SZ + lid + off];
+            sh_f[2 * WG_SZ + lid] += sh_f[2 * WG_SZ + lid + off];
+            sh_f[3 * WG_SZ + lid] += sh_f[3 * WG_SZ + lid + off];
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+    if (lid < 4u) sh_R[4 + lid] = sh_f[lid * WG_SZ];
+    barrier(CLK_LOCAL_MEM_FENCE);
+    sh_f[0 * WG_SZ + lid] = r_loc[8];
+    sh_f[1 * WG_SZ + lid] = r_loc[9];
+    sh_f[2 * WG_SZ + lid] = r_loc[10];
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (uint off = WG_SZ >> 1; off > 0; off >>= 1) {
+        if (lid < off) {
+            sh_f[0 * WG_SZ + lid] += sh_f[0 * WG_SZ + lid + off];
+            sh_f[1 * WG_SZ + lid] += sh_f[1 * WG_SZ + lid + off];
+            sh_f[2 * WG_SZ + lid] += sh_f[2 * WG_SZ + lid + off];
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+    if (lid < 3u) sh_R[8 + lid] = sh_f[lid * WG_SZ];
+    barrier(CLK_LOCAL_MEM_FENCE);
     best_bits = min(best_bits, eval_lpc_from_R(buf, ns, wbits, lid, bits_eff, sh_u, sh_R, sh_a, sh_ord));
     barrier(CLK_LOCAL_MEM_FENCE);
 
@@ -312,13 +352,53 @@ inline uint estimate_one_channel_bits(
                 r_loc[lag] = fma(x0, xl, r_loc[lag]);
             }
         }
-        for (int lag = 0; lag <= LPC_ORD; lag++) {
-            sh_f[lid] = r_loc[lag];
-            barrier(CLK_LOCAL_MEM_FENCE);
-            for (uint off = WG_SZ >> 1; off > 0; off >>= 1) { if (lid < off) sh_f[lid] += sh_f[lid + off]; barrier(CLK_LOCAL_MEM_FENCE); }
-            if (lid == 0u) sh_R[lag] = sh_f[0];
+        // Reduce four lags per barrier tree. Each lag retains the scalar addition order.
+        sh_f[0 * WG_SZ + lid] = r_loc[0];
+        sh_f[1 * WG_SZ + lid] = r_loc[1];
+        sh_f[2 * WG_SZ + lid] = r_loc[2];
+        sh_f[3 * WG_SZ + lid] = r_loc[3];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        for (uint off = WG_SZ >> 1; off > 0; off >>= 1) {
+            if (lid < off) {
+                sh_f[0 * WG_SZ + lid] += sh_f[0 * WG_SZ + lid + off];
+                sh_f[1 * WG_SZ + lid] += sh_f[1 * WG_SZ + lid + off];
+                sh_f[2 * WG_SZ + lid] += sh_f[2 * WG_SZ + lid + off];
+                sh_f[3 * WG_SZ + lid] += sh_f[3 * WG_SZ + lid + off];
+            }
             barrier(CLK_LOCAL_MEM_FENCE);
         }
+        if (lid < 4u) sh_R[0 + lid] = sh_f[lid * WG_SZ];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        sh_f[0 * WG_SZ + lid] = r_loc[4];
+        sh_f[1 * WG_SZ + lid] = r_loc[5];
+        sh_f[2 * WG_SZ + lid] = r_loc[6];
+        sh_f[3 * WG_SZ + lid] = r_loc[7];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        for (uint off = WG_SZ >> 1; off > 0; off >>= 1) {
+            if (lid < off) {
+                sh_f[0 * WG_SZ + lid] += sh_f[0 * WG_SZ + lid + off];
+                sh_f[1 * WG_SZ + lid] += sh_f[1 * WG_SZ + lid + off];
+                sh_f[2 * WG_SZ + lid] += sh_f[2 * WG_SZ + lid + off];
+                sh_f[3 * WG_SZ + lid] += sh_f[3 * WG_SZ + lid + off];
+            }
+            barrier(CLK_LOCAL_MEM_FENCE);
+        }
+        if (lid < 4u) sh_R[4 + lid] = sh_f[lid * WG_SZ];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        sh_f[0 * WG_SZ + lid] = r_loc[8];
+        sh_f[1 * WG_SZ + lid] = r_loc[9];
+        sh_f[2 * WG_SZ + lid] = r_loc[10];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        for (uint off = WG_SZ >> 1; off > 0; off >>= 1) {
+            if (lid < off) {
+                sh_f[0 * WG_SZ + lid] += sh_f[0 * WG_SZ + lid + off];
+                sh_f[1 * WG_SZ + lid] += sh_f[1 * WG_SZ + lid + off];
+                sh_f[2 * WG_SZ + lid] += sh_f[2 * WG_SZ + lid + off];
+            }
+            barrier(CLK_LOCAL_MEM_FENCE);
+        }
+        if (lid < 3u) sh_R[8 + lid] = sh_f[lid * WG_SZ];
+        barrier(CLK_LOCAL_MEM_FENCE);
         best_bits = min(best_bits, eval_lpc_from_R(buf, ns, wbits, lid, bits_eff, sh_u, sh_R, sh_a, sh_ord));
     }
 
@@ -360,7 +440,7 @@ __kernel void estimate_dag_edges(
     if (ns > MAX_BS) ns = MAX_BS;
 
     __local int buf[MAX_BS];
-    __local float sh_f[WG_SZ];
+    __local float sh_f[4 * WG_SZ];
     __local uint sh_u[WG_SZ];
     __local float sh_R[LPC_ORD + 1];
     __local float sh_a[LPC_ORD];

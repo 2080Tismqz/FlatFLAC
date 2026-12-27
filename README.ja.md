@@ -2,31 +2,36 @@
   <img src="docs/assets/icon.png" alt="FlatFLAC" width="52" align="left" style="margin-right: 14px;" />
   <strong>FlatFLAC</strong><br/>
   <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <strong>日本語</strong><br/>
-  <a href="https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.3.0"><strong>v1.3.0 ネイティブ C11 CLI + スタンドアロン GUI</strong></a> · Windows x64 / Linux x86_64 · <a href="cli/GUI.md">GUI.md</a>
+  <a href="https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0"><strong>v1.4.0 ネイティブ C11 CLI + スタンドアロン GUI</strong></a> · Windows x64 / Linux x86_64 · <a href="cli/GUI.md">GUI.md</a>
 </p>
 
 <br clear="left"/>
 
-標準 `libFLAC -8`（RFC 9639）向けの決定論的・ゼロパラメータ整数 RDO プリプロセッサ。`v1.3.0` では完全な **純 C11（Python 非依存）** へ刷新し、**AVX2+FMA3**、マルチブロック長 **Vulkan 1.1 SPIR-V** / **OpenCL 1.2** GPU 加速、旧型機器向け固定 2048 ブロック **`--compat`** モード、ミリ秒級マルチスレッド AVX2 `--analyze` 監査機能を搭載しました。
+FlatFLAC は PCM を非可逆量子化してから標準 FLAC で符号化します。通常の FLAC プレーヤーで再生できます。**原音は必ず保管してください。**
 
-**100% 標準 `.flac` 再生互換**・完全なメタデータ/ジャケット保持・新規クリップ `0`・単一サンプル $T_{ijh}$ 違反 `0` を保ったまま、無タグ `libFLAC -8 (block 4096)` 比で容量を **44.4%–79.1%** 削減（22 曲 55 dB SNR 平均ビットレート **67.6%** 削減、中央値 **`44.9× RT`**）。**非可逆処理のため、原本を保存してください。**
+1.4.0 は左右の平均値を 0.5 LSB の精度で扱い、最終フレームの実測サイズで予算を確認します。GPU 使用時も AVX2、FMA3、BMI2 が必要です。
 
-![FlatFLAC 1.3.0 GUI](docs/gui.png)
+![FlatFLAC 1.4.0 GUI](docs/gui.png)
 
-- **リリース（Win64 スタンドアロン ZIP / Win64 CLI / Linux `.deb`・`.tar.gz`）**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.3.0
+- **ファイルの場所**　曲の行をダブルクリックすると元のフォルダーが開きます。Windows では該当ファイルが選択されます。出力先は「Open output」から開けます。
+- **サイズの比較**　曲ごとに圧縮前後のサイズを表示し、処理後に合計を表示します。サイズにカーソルを合わせると正確なバイト数、ビットレートに合わせると音声データの上限と残り容量を確認できます。
+- **デバイスの選択**　Auto ではデバイス欄は読み取り専用です。GPU を選び、Vulkan または OpenCL に切り替えると、デバイスを名前で指定できます。複数の曲で CPU スレッドの総数を共有します。
+- **キューの管理**　チェックした行を一覧から削除できます。残っている曲はすべて処理されます。出力先は `flatflac_output` に戻せます。同名ファイルは連番を付けた名前を確認してから処理します。
+
+- **リリース（Win64 スタンドアロン ZIP / Win64 CLI / Linux `.deb`・`.tar.gz`）**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0
 - **公開 ABX テスト（EBU SQAM、v1.3.0 音源に更新済）**: https://2080tismqz.github.io/FlatFLAC/
-- **CLI & 仕様 (`v1.3`)**: [docs/CLI_SPEC_v1.3.md](docs/CLI_SPEC_v1.3.md) · **設計ノート**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
+- **CLI & 仕様 (`v1.4`)**: [docs/CLI_SPEC_v1.4.md](docs/CLI_SPEC_v1.4.md) · **設計ノート**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
 ---
 
 ## クイックスタート & CLI 仕様
 
-[Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.3.0) からビルド済みバイナリを入手できます：
-- **Windows x64（スタンドアロン GUI + CLI）** · `flatflac-1.3.0-win64-standalone.zip`（約 21.9 MB）— Python・Qt 不要。展開して `FlatFLAC-GUI.exe` を起動、CLI は `flatflac.exe`。
-- **Windows x64（CLI のみ）** · `flatflac-1.3.0-win64-cli.zip`（約 0.4 MB）— ネイティブ C11 `flatflac.exe` + `libFLAC.dll`。
-- **Debian / Ubuntu（デスクトップ GUI + CLI）** · `sudo apt install ./flatflac-desktop_1.3.0-1_amd64.deb` — `/usr/bin/flatflac`、`/usr/bin/flatflac-gui`、アイコン、`.desktop` を導入（`libvulkan1`・`ocl-icd-libopencl1` は `Suggests:`）。
-- **Debian / Ubuntu（ヘッドレス CLI のみ）** · `sudo apt install ./flatflac_1.3.0-1_amd64.deb` — X11/Qt/Vulkan 依存なし。
-- **汎用 Linux（x86_64、glibc 2.28+）** · `flatflac-1.3.0-linux-amd64.tar.gz` — ポータブル版。
+環境に合わせてパッケージを一つ選んでください。公開済みの版は [GitHub Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0) にあります。
+- **Windows x64（スタンドアロン GUI + CLI）** · `flatflac-1.4.0-win64-standalone.zip`（約 22.9 MiB）— Python・Qt 不要。展開して `FlatFLAC-GUI.exe` を起動、CLI は `flatflac.exe`。
+- **Windows x64（CLI のみ）** · `flatflac-1.4.0-win64-cli.zip`（約 0.4 MB）— ネイティブ C11 `flatflac.exe` + `libFLAC.dll`。
+- **Debian / Ubuntu（デスクトップ GUI + CLI）** · `sudo apt install ./flatflac-desktop_1.4.0-1_amd64.deb` — `/usr/bin/flatflac`、`/usr/bin/flatflac-gui`、アイコン、`.desktop` を導入（`libvulkan1`・`ocl-icd-libopencl1` は `Suggests:`）。
+- **Debian / Ubuntu（ヘッドレス CLI のみ）** · `sudo apt install ./flatflac_1.4.0-1_amd64.deb` — X11/Qt/Vulkan 依存なし。
+- **汎用 Linux（x86_64、glibc 2.28+）** · `flatflac-1.4.0-linux-amd64.tar.gz` — ポータブル版。
 
 ```sh
 # 単一ファイル（可変ブロック長 DAG、タグ・ジャケット・SEEKTABLE 自動保持）
@@ -47,16 +52,26 @@ flatflac output.flac --analyze input.flac --json
 
 | オプション | 意味・単位 | 範囲 / プリセット | フォールバック・終了コード |
 |---|---|---|---|
-| `--auto` / `--snr` | 曲全体の全帯域 SNR 下限（dB） | `compact` (50 dB) / `balanced` (55 dB) / `quality` (60 dB) / 任意 `> 10`、`--max-bitrate` 上限併用可 | 曲全体 SNR を厳密収束；完全無損失は `is_lossless=true` |
+| `--auto` / `--snr` | 曲全体の非加重 SNR 目標 | compact 50 / balanced 55 / quality 60 dB | 併用時は `--max-bitrate` を優先 |
 | `--bitrate` | 曲全体の平均ビットレート上限（10 進 kbps） | `> 32`（`--snr`/`--auto` と排他） | 無損失優先；不可能時は終了コード `3` |
-| `--compat` | 固定 2048 ブロック互換モード（`--fixed-blocksize`） | `blocking_strategy=0`、`min_blocksize == max_blocksize == 2048` | 可変ブロック長を無効化し旧型機器へ完全互換（`45–95× RT`） |
+| `--compat` | 固定長 2048 サンプル | `blocking_strategy=0` | 可変長非対応の旧型機器や一部の Android プレーヤー向け |
 | `--backend` | 計算バックエンド（`--device <idx>`, `--list-devices`） | `auto`（既定）, `cpu`, `vulkan`, `opencl` | `auto` は `< 15 s` で CPU、長尺で Vulkan → OpenCL → CPU；GPU ライブラリは実行時動的ロード |
-| `--verify` / `--analyze` | プロセス内 `libFLAC` CRC/MD5 検証 + 8 スレッド AVX2 監査 | SNR・SegSNR・P10・P01・クリップ・$T_{ijh}$ 上界を検証 | 不整合・クリップ・$T_{ijh}$ 違反時は終了コード `3` |
+| `--verify` / `--analyze` | プロセス内 `libFLAC` CRC/MD5 検証 + 最大 最大 8 スレッド AVX2 監査 | SNR・SegSNR・P10・P01・クリップ・$T_{ijh}$ 上界を検証 | 不整合・クリップ・$T_{ijh}$ 違反時は終了コード `3` |
 | 一括・安全 | `-r`, `-j N`, `-w N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--force`, `--dry-run`, `--json` | `stdout` は音声（`-o -`）または JSON/NDJSON のみ | `0` 成功、`2` 引数/形式/再圧縮ガード、`3` 失敗、`4` I/O・中断、`5` 一括部分失敗 |
+
+**サイズの上限**　識別子と STREAMINFO の計 42 バイトおよび全音声フレームが対象です。タグ、画像、シーク表は別に加算されます。`--json` の `core_bytes` と `budget_bytes` で確認できます。
+
+GUI のカスタム SNR 下限 30.79 dB は推定値で、実際の値は信号に依存します。`repair_excess_bytes` は最終調整前の超過バイト数です。候補の評価では超過分を上回る削減量を加点しません。`orig_bytes` と `out_bytes` はメタデータを含むサイズです。
 
 ---
 
-## ベンチマーク
+## 1.4.0 の符号化処理
+
+1. 曲全体で予算を共有します。研究用の広い探索には `--backend cpu --equal-screen` を使います。探索半径は標準の ±1 から ±3 になります。
+2. Vulkan は複数の処理をまとめて投入し、OpenCL は LPC の自己相関をグループごとに集計します。候補選別の後は AVX2 で作業領域を再利用します。
+3. 奇数段では左右の和が奇数でも正確な平均値を保ちます。書き込み前に最終フレーム長を予算と照合します。
+
+## ベンチマーク · v1.3.0 の測定結果
 
 *以下の数値はすべて客観指標であり、主観的透明性を主張するものではありません。*
 
@@ -107,5 +122,5 @@ flatflac output.flac --analyze input.flac --json
 
 - 400–600 kbps の標準 FLAC 互換向けです（FLAC 互換不要な 128–256 kbps 配信は Opus を推奨）。
 - **FLAC 固有仕様（ALAC 非対応）**：FLAC の `wasted_bits` シフトに依存するため標準 ALAC には直接移植できません（[ALAC 検証記録](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)）。
-- ビルド：`sh src/native/build_linux.sh`（Linux ネイティブ）/ `python src/native/build_all.py`（Win64 + Linux クロスビルド、Vulkan SDK 不要）。
+- ビルド：`bash src/native/build_linux.sh`（Linux ネイティブ）/ `python src/native/build_all.py`（Win64 + Linux クロスビルド、Vulkan SDK 不要）。 Windows では `FLATFLAC_DLL` に x64 版 libFLAC.dll のパスを設定してください。
 - ソースコードは [Apache License 2.0](LICENSE)。[docs/audio/](docs/audio/README.md) の EBU Tech 3253 (SQAM) 音源は第三者テスト素材であり Apache-2.0 の対象外です（[NOTICE](NOTICE) 参照）。

@@ -2,31 +2,36 @@
   <img src="docs/assets/icon.png" alt="FlatFLAC" width="52" align="left" style="margin-right: 14px;" />
   <strong>FlatFLAC</strong><br/>
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a><br/>
-  <a href="https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.3.0"><strong>v1.3.0 Native C11 CLI + Standalone GUI</strong></a> · Windows x64 / Linux x86_64 · <a href="cli/GUI.md">GUI.md</a>
+  <a href="https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0"><strong>v1.4.0 Native C11 CLI + Standalone GUI</strong></a> · Windows x64 / Linux x86_64 · <a href="cli/GUI.md">GUI.md</a>
 </p>
 
 <br clear="left"/>
 
-Deterministic, zero-weight integer RDO preprocessor for standard `libFLAC -8` (RFC 9639), rewritten in pure **C11** with **AVX2+FMA3**, embedded multi-blocksize **Vulkan 1.1 SPIR-V** / **OpenCL 1.2** GPU acceleration, a fixed-2048 **`--compat`** mode for legacy hardware players, and a millisecond-speed multi-threaded AVX2 `--analyze` auditor.
+FlatFLAC makes smaller listening copies by quantizing PCM before standard FLAC encoding. Ordinary FLAC players decode the result. **The processing is lossy. Keep the originals.**
 
-Reduces stereo 16/24-bit FLAC file size by **44.4%–79.1%** vs. untagged `libFLAC -8 (block 4096)` (**67.6%** mean bitrate reduction across 22 tracks at 55 dB SNR; median **`44.9× RT`**) while preserving **100% standard `.flac` decoding**, full metadata/cover art, `0` new clips, and `0` per-sample $T_{ijh}$ hard-bound violations. **Processing is lossy. Keep your originals.**
+Version 1.4.0 preserves half-LSB precision in the stereo midpoint and checks the size of the final encoded frames. The native CLI requires AVX2, FMA3 and BMI2 even with GPU screening.
 
-![FlatFLAC 1.3.0 GUI](docs/gui.png)
+![FlatFLAC 1.4.0 GUI](docs/gui.png)
 
-- **Releases (Win64 Standalone ZIP / Win64 CLI ZIP / Linux `.deb` & `.tar.gz`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.3.0
+- **Find a track.** Double-click a queue row to open its source folder. Windows selects the source file. **Open output** takes you to the export folder.
+- **Check file sizes.** Each completed row and the batch total show the size before and after encoding. Hover over a size for exact bytes or a bitrate for the core budget and any final adjustment.
+- **Choose hardware.** Auto displays the default device and disables manual selection. Select GPU, then Vulkan or OpenCL, to choose a device by name. Parallel tracks share the CPU worker budget.
+- **Manage the queue.** Check rows to remove them from the list. Every remaining row will run. Reset restores `flatflac_output`. Review numbered filenames in one dialog before encoding.
+
+- **Releases (Win64 Standalone ZIP / Win64 CLI ZIP / Linux `.deb` & `.tar.gz`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0
 - **Live Open ABX Test (EBU SQAM, updated to v1.3.0)**: https://2080tismqz.github.io/FlatFLAC/
-- **CLI & Architecture Spec (`v1.3`)**: [docs/CLI_SPEC_v1.3.md](docs/CLI_SPEC_v1.3.md) · **Design Notes & Ablations**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
+- **CLI & Architecture Spec (`v1.4`)**: [docs/CLI_SPEC_v1.4.md](docs/CLI_SPEC_v1.4.md) · **Design Notes & Ablations**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
 ---
 
-## Quick Start & CLI Contract
+## Quick start
 
-Download prebuilt binaries from [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.3.0):
-- **Windows x64 (Standalone GUI + CLI)** · `flatflac-1.3.0-win64-standalone.zip` (~21.9 MB) — Self-contained (zero Python or Qt installation required). Extract and open `FlatFLAC-GUI.exe`, or run `flatflac.exe`.
-- **Windows x64 (CLI only)** · `flatflac-1.3.0-win64-cli.zip` (~0.4 MB) — Native C11 `flatflac.exe` + `libFLAC.dll`.
-- **Debian / Ubuntu (Desktop GUI + CLI)** · `sudo apt install ./flatflac-desktop_1.3.0-1_amd64.deb` — Installs `/usr/bin/flatflac`, `/usr/bin/flatflac-gui`, app icon, and desktop entry (`libvulkan1` and `ocl-icd-libopencl1` remain optional in `Suggests:`).
-- **Debian / Ubuntu (Headless CLI only)** · `sudo apt install ./flatflac_1.3.0-1_amd64.deb` — Zero X11/Qt/Vulkan dependencies.
-- **Generic Linux (x86_64, glibc 2.28+)** · `flatflac-1.3.0-linux-amd64.tar.gz` — Portable binary + `flatflac-gui` launcher.
+Choose one package for your platform. Published builds appear on [GitHub Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0).
+- **Windows x64 (Standalone GUI + CLI)** · `flatflac-1.4.0-win64-standalone.zip` (~22.9 MiB) — Self-contained (zero Python or Qt installation required). Extract and open `FlatFLAC-GUI.exe`, or run `flatflac.exe`.
+- **Windows x64 (CLI only)** · `flatflac-1.4.0-win64-cli.zip` (~0.4 MB) — Native C11 `flatflac.exe` + `libFLAC.dll`.
+- **Debian / Ubuntu (Desktop GUI + CLI)** · `sudo apt install ./flatflac-desktop_1.4.0-1_amd64.deb` — Installs `/usr/bin/flatflac`, `/usr/bin/flatflac-gui`, app icon, and desktop entry (`libvulkan1` and `ocl-icd-libopencl1` remain optional in `Suggests:`).
+- **Debian / Ubuntu (Headless CLI only)** · `sudo apt install ./flatflac_1.4.0-1_amd64.deb` — Zero X11/Qt/Vulkan dependencies.
+- **Generic Linux (x86_64, glibc 2.28+)** · `flatflac-1.4.0-linux-amd64.tar.gz` — Portable binary + `flatflac-gui` launcher.
 
 ```sh
 # Single file (default: variable-blocksize Track A, preserves tags/cover/SEEKTABLE)
@@ -47,29 +52,32 @@ flatflac output.flac --analyze input.flac --json
 
 | Flag | Meaning & Unit | Range / Presets | Fallback & Exit Behavior |
 |---|---|---|---|
-| `--auto` / `--snr` | Whole-track full-band unweighted SNR floor (dB) | `compact` (50 dB), `balanced` (55 dB), `quality` (60 dB), or custom `> 10`; optional `--max-bitrate <kbps>` zero-rework cap | Exact whole-track SNR convergence; lossless/silence reports `is_lossless=true` |
+| `--auto` / `--snr` | Whole-track unweighted SNR target | compact 50 / balanced 55 / quality 60 dB | With `--max-bitrate`, the cap takes priority |
 | `--bitrate` | Whole-file average audio ceiling in decimal kbps | `> 32` (mutually exclusive with `--snr`/`--auto`) | Prefers lossless if within budget; exits `3` if infeasible |
-| `--compat` | Strict fixed-2048 blocksize (`--fixed-blocksize`) | `blocking_strategy=0`, `min_blocksize == max_blocksize == 2048` | Disables variable-blocksize DAG for older car head-units / legacy hardware DAPs (`45–95× RT`) |
+| `--compat` | Fixed 2048 samples | `blocking_strategy=0` | For older devices and Android players without variable-block support |
 | `--backend` | Compute backend (`--device <idx>`, `--list-devices`) | `auto` (default), `cpu`, `vulkan`, `opencl` | `auto` uses CPU for clips `< 15 s` and tries Vulkan → OpenCL → CPU for longer tracks; GPU libraries are loaded dynamically at runtime |
-| `--verify` / `--analyze` | In-process `libFLAC` CRC+MD5 decode + 8-thread AVX2 audit | Checks SNR, SegSNR, P10, P01, Worst512, clips, and $T_{ijh}$ hard bounds | Exits `3` on MD5/CRC error, new clip, or $T_{ijh}$ violation |
+| `--verify` / `--analyze` | In-process `libFLAC` CRC+MD5 decode + up to 8 threads for AVX2 audit | Checks SNR, SegSNR, P10, P01, Worst512, clips, and $T_{ijh}$ hard bounds | Exits `3` on MD5/CRC error, new clip, or $T_{ijh}$ violation |
 | Batch & Scripting | `-r`, `-j N`, `-w N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--no-encoder-tag`, `--force`, `--dry-run`, `--json` | `stdout` emits only audio (`-o -`) or JSON/NDJSON; logs go to `stderr` | Exit codes: `0` ok, `2` bad args/format/recompression guard, `3` encode/verify fail, `4` I/O or signal, `5` partial batch |
+
+**Byte budget.** The cap covers 42 bytes for the FLAC marker and STREAMINFO plus all frames. Tags, artwork and the seek table can increase the file size. Check `core_bytes` and `budget_bytes` with `--json`.
+
+The GUI uses 30.79 dB as an estimated minimum custom SNR. Actual SNR depends on the signal. For a capped run, `repair_excess_bytes` reports the excess before the final correction. The encoder credits a frame swap only for bytes needed to close that deficit. `orig_bytes` and `out_bytes` include metadata.
 
 **I/O Contract:** Natively supports 16/24-bit mono/stereo FLAC, WAV, and AIFF at 44.1 / 48 / 96 kHz (unsupported formats exit `2` with a ready-to-copy `ffmpeg` pipe command; benign trailing ID3v1/APEv2 bytes after complete FLAC streams are handled gracefully). Writes atomically via `<name>.flac.flatflac.tmp`, cleans temp files on `SIGINT`/`SIGTERM`, copies FLAC metadata/cover art while writing `ENCODER` / `ENCODER_ORIG`, and blocks accidental recompression of prior FlatFLAC/lossyWAV files (matching `ENCODER` tag or frame-varying `wasted_bits > 0`; constant-padded 16-in-24/20-in-24 lossless masters are never flagged) unless `--force` is passed.
 
 ---
 
-## Method (v1.3.0 Pure-C11 Engine)
+## Encoding in 1.4.0
 
-1. **Multi-Blocksize Shortest-Path DAG (`256..4608`, RFC 9639 Streamable Subset)**: Replaces fixed 2048-only framing with a dynamic-programming shortest path over `512`-grid subblocks (`256, 512, 1024, 1536, 2048, 3072, 4096, 4608`), combining independent L/R and exact integer D2 Mid-Side lifting (`2^s` lattice, zero psychoacoustic noise shaping). Passing `--compat` restricts the graph to strict fixed-2048 (`blocking_strategy = 0`).
-2. **Multi-Blocksize Vulkan 1.1 / OpenCL 1.2 + Forward-Backward Margin Pruning**: A single `DEVICE_LOCAL` GPU dispatch evaluates exact 64-bit integer distortion and LPC-10 / FIXED-2 / FIXED-3 Rice bit estimates across all multi-phase `(blocksize, k)` candidates (`~345× RT` GPU throughput, median byte error `0.41%–0.65%`). Exact forward-backward Lagrangian margin pruning (`< 2 ms`) discards dominated edges so CPU `libFLAC -8` only meters competitive finalists.
-3. **Joint Apodization Polish + $T_{ijh}$-Hard AVX2+FMA3 LPC-CD**: Refines winning frames with multi-window `libFLAC -8` apodization and bounded coordinate descent in the LPC residual domain while strictly enforcing per-512-subblock sample tolerance $T_{ijh}$ (`0` violations) and `0` new full-scale clips.
-4. **Zero-Python Single Binary**: Compiled with Clang/Zig `-O3 -mavx2 -mfma -mbmi2` (`~310 KB` Win64 / `~260 KB` Linux ELF) with embedded SPIR-V/OpenCL kernels and dynamic runtime loading (`LoadLibrary` / `dlopen`) of `libFLAC`, Vulkan, and OpenCL.
+1. The encoder allocates a single budget across the track. Use `--backend cpu --equal-screen` for the wider research search (±3 indices instead of the default ±1).
+2. Vulkan batches dispatches and OpenCL groups LPC lag reductions. Both accelerate screening. AVX2 workers reuse scratch buffers for refinement.
+3. For odd lattice indices the midpoint stays exact even when L+R is odd. The encoder checks the final frame lengths against the cap before writing.
 
-*(See [docs/CLI_SPEC_v1.3.md](docs/CLI_SPEC_v1.3.md) and [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md) for full ablations, FSLAC comparisons, ALAC structural limits, and discontinued neural iterations.)*
+*(See [docs/CLI_SPEC_v1.4.md](docs/CLI_SPEC_v1.4.md) and [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md) for full ablations, FSLAC comparisons, ALAC structural limits, and discontinued neural iterations.)*
 
 ---
 
-## Benchmarks
+## Benchmarks · v1.3.0 historical results
 
 *All numbers below are objective metrics; no listening-test claim is made yet.*
 
@@ -130,7 +138,7 @@ Records discrimination (`X = A/B`, binomial *p*-value) and preference separately
 
 - **Scope**: Built for 400–600 kbps archival/portable audio inside standard FLAC; not a replacement for Opus at 128–256 kbps where FLAC playback compatibility is unnecessary.
 - **FLAC-specific (no ALAC port)**: Relies on FLAC's native per-subframe `wasted_bits` bit-shift; standard ALAC lacks this field, so `2^s` lattice quantization increases ALAC file size ([ALAC empirical analysis](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)).
-- **CPU ISA & Sample Rates (`v1.3.0`)**: Prebuilt x86_64 binaries target `x86-64-v3` (AVX2+FMA3+BMI2, Intel Haswell 2013+ / AMD Excavator/Zen 2015+) and natively support 44.1 / 48 / 96 kHz mono/stereo 16/24-bit WAV, FLAC, and AIFF.
+- **CPU ISA & Sample Rates (`v1.4.0`)**: Prebuilt x86_64 binaries target `x86-64-v3` (AVX2+FMA3+BMI2, Intel Haswell 2013+ / AMD Excavator/Zen 2015+) and natively support 44.1 / 48 / 96 kHz mono/stereo 16/24-bit WAV, FLAC, and AIFF.
 
 ---
 
@@ -138,13 +146,17 @@ Records discrimination (`X = A/B`, binomial *p*-value) and preference separately
 
 ```sh
 # Linux x86_64 native build (requires gcc or clang and libflac12/14 at runtime; no Vulkan/OpenCL SDK)
-sh src/native/build_linux.sh
+bash src/native/build_linux.sh
 
 # Windows x64 + Linux x86_64 cross-build & packaging (requires Python 3.12, ziglang, PyQt6, PyInstaller)
+# FLATFLAC_DLL = path to x64 libFLAC.dll
 python src/native/build_all.py
 
 # Native C11 CLI verification suite
 python src/native/test_c_cli.py
+python src/native/test_gui_controls.py
+python src/native/test_gui_queue.py src/native/dist/win64-cli/flatflac.exe
+python src/native/test_limits.py src/native/dist/win64-cli/flatflac.exe cpu vulkan opencl
 ```
 
 Source code is licensed under the [Apache License 2.0](LICENSE). Third-party EBU Tech 3253 (SQAM) test clips under [docs/audio/](docs/audio/README.md) are excluded from the Apache-2.0 license and included solely for non-commercial codec evaluation and ABX demonstration (see [NOTICE](NOTICE)).

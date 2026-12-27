@@ -54,6 +54,7 @@ void ff_audit_pcm_avx2(
     int32_t frames,
     int32_t channels,
     int32_t bits,
+    int workers,
     DecodeAudit *out
 );
 
@@ -104,6 +105,7 @@ int ff_verify_and_score_flac(
     int32_t frames,
     int32_t channels,
     int32_t bits,
+    int workers,
     DecodeAudit *out
 );
 

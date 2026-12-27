@@ -15,10 +15,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 EXE = ROOT / "dist" / "win64" / "flatflac.exe"
-DEB = ROOT / "dist" / "flatflac_1.3.0-1_amd64.deb"
-FLAC_BIN = Path(r"C:\Users\2080ti\.gemini\antigravity\scratch\neural-flac-rdo\runs\update\minitest\bin\flac.exe")
-ROBIN_HEART = Path(r"C:\Users\2080ti\Music\SPlayer-Next\知更鸟 HOYO-MiX Chevy - 使一颗心免于哀伤.flac")
-ROBIN_SUN = Path(r"C:\Users\2080ti\Music\SPlayer-Next\知更鸟 HOYO-MiX Chevy - 若我不曾见过太阳.flac")
+DEB = ROOT / "dist" / "flatflac_1.4.0-1_amd64.deb"
+FLAC_BIN = Path(os.environ.get("FLAC_TEST_BIN", shutil.which("flac") or "flac"))
+ROBIN_HEART = Path(os.environ.get("FLATFLAC_ROBIN_HEART", "missing-optional-source"))
+ROBIN_SUN = Path(os.environ.get("FLATFLAC_ROBIN_SUN", "missing-optional-source"))
 
 
 def run(args, stdin_bytes=None, check=True):
@@ -283,7 +283,7 @@ def test_real_song_benchmarks(tmp: Path):
             assert_fixed_blocksize_2048(out_f)
             blks_c, _, _ = parse_flac_blocks(out_f)
             vc_c = [bd for bt, bd in blks_c if bt == 4][0]
-            assert b",compat)" in vc_c
+            assert b",compat-2048)" in vc_c
         if tag == "vulkan_440k":
             vk_440_out = out_f
             # Verify metadata preservation (VORBIS_COMMENT + PICTURE + SEEKTABLE!)
@@ -348,7 +348,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="flatflac_c_test_") as td:
         tmp = Path(td)
         test_contract_and_formats(tmp)
-        test_real_song_benchmarks(tmp)
+        if ROBIN_HEART.is_file():
+            test_real_song_benchmarks(tmp)
+        else:
+            print("Optional full-song benchmarks skipped (FLATFLAC_ROBIN_HEART unset).")
     print("\n=== ALL NATIVE C11 CLI TESTS & BENCHMARKS PASSED 100% ===")
 
 

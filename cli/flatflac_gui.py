@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""FlatFLAC 1.3.0 — Minimalist Cross-Platform Desktop GUI (Windows / Linux / macOS)
+"""FlatFLAC 1.4.0 — Minimalist Cross-Platform Desktop GUI (Windows / Linux / macOS)
 Drives the native C11 `flatflac` binary (CPU AVX2+FMA3 / Vulkan 1.1 / OpenCL 1.2 + --compat + --analyze).
-Design language: Deep Obsidian (#0B0E14) + Electric Cyan (#19D3EE), aligned with the FlatFLAC 1.3.0 icon.
+Design language: Deep Obsidian (#0B0E14) + Electric Cyan (#19D3EE), aligned with the FlatFLAC 1.4.0 icon.
 """
 from __future__ import annotations
 
@@ -12,16 +12,20 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import QSize, Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QColor, QDragEnterEvent, QDropEvent, QFont, QIcon, QPixmap
+from PyQt6.QtCore import QUrl, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QPainter, QPen, QAction, QColor, QDragEnterEvent, QDropEvent, QFont, QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
+    QCheckBox as BaseCheckBox,
+    QStyle,
+    QStyleOptionButton,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -32,6 +36,8 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMessageBox,
+    QSizePolicy,
     QPushButton,
     QProgressBar,
     QSpinBox,
@@ -42,7 +48,11 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
+DEFAULT_FOLDER = "flatflac_output"
+# Indicative SNR at q = 2 * 0.05 * RMS and noise power q^2 / 12.
+# The actual lattice, local bounds and LSB floors are signal-dependent.
+MIN_CUSTOM_SNR = round(10 * math.log10(12 / (2 * 0.05) ** 2), 2)
 AUDIO_EXTS = {".flac", ".wav", ".aiff", ".aif"}
 
 # =============================================================================
@@ -54,11 +64,20 @@ I18N = {
         "tab_analyze": "极速质检",
         "advanced": "高级",
         "drop_title": "拖入 FLAC / WAV / AIFF 文件或文件夹",
-        "drop_sub": "原生 C11 引擎 · 100% 标准 RFC 9639 FLAC · 零 Python 编解码开销",
         "add_files": "+ 添加文件",
         "add_folder": "+ 添加文件夹",
         "clear": "清空",
-        "out_auto": "输出：自动子目录 (flatflac_out)",
+        "reset": "恢复默认",
+        "select_all": "全选",
+        "remove": "移除勾选",
+        "removed": "已从列表移除 {count} 项，未删除源文件",
+        "conflict_title": "发现同名输出",
+        "conflict": "有 {count} 个文件重名，将自动添加编号。继续编码吗？",
+        "active": "正在编码 {active} 首 · 已处理 {done}/{tot}",
+        "cancelled": "已停止 · 已处理 {done}/{tot}",
+        "empty_folder": "未找到可导入的音频文件",
+        "st_stop": "已停止",
+        "out_auto": "输出：flatflac_output",
         "out_inplace": "输出：原地替换源文件",
         "out_custom": "输出：",
         "choose_out": "更改目录",
@@ -79,12 +98,11 @@ I18N = {
         "compat": "兼容 (2048)",
         "compat_tip": "关闭变长块算法，输出 blocking_strategy=0 固定 2048 块长，适配老旧车机与硬件播放器",
         "verify": "编码后核验",
-        "verify_tip": "进程内 libFLAC CRC/MD5 解码 + 8 线程 AVX2 失真与削波审计（约 0.3s）",
+        "verify_tip": "进程内 libFLAC CRC/MD5 解码 + 多线程 AVX2 失真与削波审计（约 0.3s）",
         "max_br": "码率封顶 (kbps)",
-        "jobs": "文件并发 (-j)",
-        "workers": "每轨线程 (-w)",
-        "device": "GPU 编号",
-        "recursive": "递归子目录 (-r)",
+        "jobs": "同时编码曲数",
+        "workers": "总线程数",
+        "recursive": "导入含子目录",
         "keep_smaller": "不降体积则保留原曲",
         "skip_existing": "跳过已存在",
         "force": "强制覆盖 / 允许二次压缩",
@@ -98,9 +116,9 @@ I18N = {
         "open_out": "打开输出",
         "ready": "就绪 · 拖入音频文件或文件夹即可开始",
         "running": "正在处理 {done}/{tot}…",
-        "done_summary": "完成 {ok}/{tot} · 节省 {saved} ({pct:.1f}%) · 均值 {rt:.1f}× RT",
+        "done_summary": "完成 {ok}/{tot}{comparison} · 均值 {rt:.1f}× RT",
         "col_file": "文件 / 文件夹",
-        "col_size": "原体积",
+        "col_size": "压缩前 → 压缩后",
         "col_br": "输出码率",
         "col_snr": "SNR",
         "col_speed": "速度",
@@ -131,11 +149,20 @@ I18N = {
         "tab_analyze": "Analyze",
         "advanced": "Advanced",
         "drop_title": "Drop FLAC / WAV / AIFF files or folders here",
-        "drop_sub": "Native C11 Engine · 100% Standard RFC 9639 FLAC · Zero-Python Core",
         "add_files": "+ Add Files",
         "add_folder": "+ Add Folder",
         "clear": "Clear",
-        "out_auto": "Output: subfolder (flatflac_out)",
+        "reset": "Reset",
+        "select_all": "Select all",
+        "remove": "Remove checked",
+        "removed": "Removed {count} queue entries. Original files kept.",
+        "conflict_title": "Output name conflict",
+        "conflict": "Files with conflicting names ({count}) will be numbered. Continue?",
+        "active": "Encoding {active} · Processed {done}/{tot}",
+        "cancelled": "Stopped · Processed {done}/{tot}",
+        "empty_folder": "No supported audio files to import",
+        "st_stop": "Stopped",
+        "out_auto": "Output: flatflac_output",
         "out_inplace": "Output: replace source in-place",
         "out_custom": "Output: ",
         "choose_out": "Change",
@@ -156,12 +183,11 @@ I18N = {
         "compat": "Compat (2048)",
         "compat_tip": "Disable variable-blocksize framing; emit strict blocking_strategy=0 fixed 2048 blocks for legacy players",
         "verify": "Verify",
-        "verify_tip": "In-process libFLAC CRC/MD5 decode + 8-thread AVX2 distortion & clip audit (~0.3s)",
+        "verify_tip": "In-process libFLAC CRC/MD5 decode + multithreaded AVX2 distortion & clip audit (~0.3s)",
         "max_br": "Max Bitrate (kbps)",
-        "jobs": "Batch Jobs (-j)",
-        "workers": "Threads (-w)",
-        "device": "GPU Index",
-        "recursive": "Recursive (-r)",
+        "jobs": "Parallel tracks",
+        "workers": "Total threads",
+        "recursive": "Import subfolders",
         "keep_smaller": "Keep smaller original",
         "skip_existing": "Skip existing",
         "force": "Force / allow re-encode",
@@ -175,9 +201,9 @@ I18N = {
         "open_out": "Open Output",
         "ready": "Ready · Drop audio files or folders to begin",
         "running": "Processing {done}/{tot}…",
-        "done_summary": "Done {ok}/{tot} · Saved {saved} ({pct:.1f}%) · Mean {rt:.1f}× RT",
+        "done_summary": "Done {ok}/{tot}{comparison} · Mean {rt:.1f}× RT",
         "col_file": "File / Folder",
-        "col_size": "Input",
+        "col_size": "Before → After",
         "col_br": "Bitrate",
         "col_snr": "SNR",
         "col_speed": "Speed",
@@ -206,16 +232,23 @@ I18N = {
 }
 
 # =============================================================================
-# Obsidian + Electric Cyan QSS Theme (Matches FlatFLAC 1.3.0 Icon)
+# Obsidian + Electric Cyan QSS Theme (Matches FlatFLAC 1.4.0 Icon)
 # =============================================================================
 QSS = """
-QMainWindow, QWidget#root {
+QMainWindow, QWidget#root, QMessageBox {
     background-color: #0B0E14;
     color: #F3F6FA;
     font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
     font-size: 13px;
 }
 QLabel { color: #E8EDF5; background: transparent; }
+QMessageBox QLabel { color: #F3F6FA; }
+QMessageBox QLabel#qt_msgbox_informativelabel { color: #C9D8E9; }
+QMessageBox QTextEdit {
+    background: #111721; color: #E8EDF5; border: 1px solid #344256;
+    selection-background-color: #145369; selection-color: white; padding: 6px;
+}
+QMessageBox QPushButton:default { background: #22D3EE; color: #07141B; font-weight: 600; }
 QLabel#brandTitle { font-size: 17px; font-weight: 700; color: #FFFFFF; letter-spacing: 0.3px; }
 QLabel#verPill {
     background-color: rgba(25, 211, 238, 0.14);
@@ -308,7 +341,7 @@ QPushButton#pillBtn {
     background-color: #141A24;
     border: 1px solid #232E40;
     border-radius: 8px;
-    padding: 5px 11px;
+    padding: 5px 7px;
     color: #9BA7B8;
     font-size: 12px;
     font-weight: 600;
@@ -340,7 +373,10 @@ QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
     min-height: 24px;
 }
 QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus { border-color: #19D3EE; }
-QComboBox::drop-down { border: none; width: 20px; }
+QComboBox::drop-down { border: none; width: 24px; }
+QComboBox::down-arrow { image: none; width: 0px; height: 0px; }
+QComboBox { padding-right: 24px; min-height: 20px; }
+QComboBox:disabled { color: #71859F; }
 QComboBox QAbstractItemView {
     background-color: #131924;
     color: #F1F5F9;
@@ -349,6 +385,26 @@ QComboBox QAbstractItemView {
     border: 1px solid #253042;
 }
 
+QSpinBox, QDoubleSpinBox { padding: 0; min-height: 26px; font-size: 13px; }
+QFrame#stepper { background: #0F141C; border: 1px solid #2D3A50; border-radius: 7px; }
+QFrame#stepper:disabled { border-color: #202936; }
+QFrame#stepper QSpinBox, QFrame#stepper QDoubleSpinBox {
+    background: #0F141C; border: 0; border-radius: 0; padding: 0;
+}
+QFrame#stepper QSpinBox:focus, QFrame#stepper QDoubleSpinBox:focus { background: #163344; color: #71E8FF; }
+QFrame#stepper QSpinBox:disabled, QFrame#stepper QDoubleSpinBox:disabled { color: #687A94; }
+QPushButton#less, QPushButton#more {
+    padding: 0; border: none; border-radius: 0; background: #192334;
+    color: #C7D6E9; font-size: 16px; font-weight: 500;
+}
+QPushButton#less { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+QPushButton#more { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+QPushButton#less:hover, QPushButton#more:hover { background: #1D3D50; color: #69EAFF; }
+QPushButton#less:pressed, QPushButton#more:pressed { background: #124859; }
+QPushButton#less:disabled, QPushButton#more:disabled { background: #131B27; color: #56647A; }
+QCheckBox:disabled { color: #64758B; }
+QCheckBox#overwrite:checked { color: #F8BB77; }
+QCheckBox#overwrite::indicator:checked { background: #F8BB77; border-color: #F8BB77; }
 QCheckBox { color: #C4CEDC; spacing: 6px; font-size: 12px; }
 QCheckBox::indicator {
     width: 15px; height: 15px; border-radius: 4px;
@@ -356,6 +412,9 @@ QCheckBox::indicator {
 }
 QCheckBox::indicator:checked { background-color: #19D3EE; border-color: #19D3EE; }
 
+QTableWidget::indicator { width: 14px; height: 14px; border-radius: 4px; border: 1px solid #52647C; background: #101722; }
+QTableWidget::indicator:hover { border-color: #19D3EE; }
+QTableWidget::indicator:checked { background: #19D3EE; border: 3px solid #204152; width: 10px; height: 10px; }
 QTableWidget {
     background-color: transparent;
     border: none;
@@ -389,6 +448,7 @@ QProgressBar::chunk {
 }
 QScrollBar:vertical { background: #0D1118; width: 8px; border-radius: 4px; }
 QScrollBar::handle:vertical { background: #263245; border-radius: 4px; min-height: 24px; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
 """
 
@@ -407,6 +467,26 @@ def _app_roots() -> list[Path]:
     return roots
 
 
+def budget_tooltip(result: dict, lang: str) -> str:
+    """Explain the core ceiling separately from the displayed whole-file bitrate."""
+    budget = result.get("budget_bytes", 0)
+    core = result.get("core_bytes")
+    if not budget or budget <= 0 or core is None:
+        return ""
+    excess = result.get("repair_excess_bytes", 0)
+    if lang == "zh":
+        lines = [f"音频核心流（不含可选元数据） {core:,} / {budget:,} 字节",
+                 f"预算剩余 {budget - core:,} 字节"]
+        if excess:
+            lines.append(f"末步修正前超出 {excess:,} 字节")
+    else:
+        lines = [f"Core stream (excluding optional metadata) {core:,} / {budget:,} bytes",
+                 f"Remaining budget {budget - core:,} bytes"]
+        if excess:
+            lines.append(f"Over budget before final adjustment by {excess:,} bytes")
+    return "\n".join(lines)
+
+
 def find_cli_binary() -> Optional[Path]:
     exe_name = "flatflac.exe" if os.name == "nt" else "flatflac"
     cands: list[Path] = []
@@ -414,6 +494,7 @@ def find_cli_binary() -> Optional[Path]:
         cands.extend([
             r / exe_name,
             r / "dist" / ("win64" if os.name == "nt" else "linux-amd64") / exe_name,
+            r.parent / "src" / "native" / "dist" / ("win64" if os.name == "nt" else "linux-amd64") / exe_name,
             r.parent / exe_name,
         ])
     cands.extend([Path("/usr/bin/flatflac"), Path("/usr/local/bin/flatflac")])
@@ -457,9 +538,24 @@ def enable_win_dark_titlebar(win: QMainWindow):
 def fmt_bytes(n: int) -> str:
     if n <= 0:
         return "—"
-    if n < 1024 * 1024:
-        return f"{n / 1024:.1f} KB"
-    return f"{n / (1024 * 1024):.2f} MB"
+    if n < 1024:
+        return f"{n} B"
+    if n < 1024 ** 2:
+        return f"{n / 1024:.1f} KiB"
+    if n < 1024 ** 3:
+        return f"{n / 1024 ** 2:.2f} MiB"
+    return f"{n / 1024 ** 3:.2f} GiB"
+
+
+def size_pair(before: int, after: int) -> str:
+    left, right = fmt_bytes(before), fmt_bytes(after)
+    if before and after and left.split()[-1] == right.split()[-1]:
+        left = left.split()[0]
+    return f"{left} → {right}"
+
+
+def size_details(before: int, after: int) -> str:
+    return f"{before:,} B → {after:,} B  ({after - before:+,} B)"
 
 
 def popen_kwargs() -> dict:
@@ -470,90 +566,82 @@ def popen_kwargs() -> dict:
 
 
 # =============================================================================
-# Async Worker Threads (Zero UI Freeze, Real-Time NDJSON Streaming)
+# Shared CPU budget and per-file encoding slots
 # =============================================================================
 @dataclass
 class QueueTask:
     row: int
     src: Path
     dst: Path
-    is_dir: bool
     cmd: list[str]
+    skip: bool = False
 
 
 class EncodeWorker(QThread):
-    row_started = pyqtSignal(int)
+    row_started = pyqtSignal(int, int)
     row_done = pyqtSignal(int, dict)
-    all_finished = pyqtSignal(int, int)
 
-    def __init__(self, tasks: list[QueueTask]):
+    def __init__(self, tasks: list[QueueTask], slots: list[int]):
         super().__init__()
-        self.tasks = tasks
-        self._stop = False
-        self._proc: Optional[subprocess.Popen] = None
+        self.tasks = iter(tasks)
+        self.slots = slots
+        self.cancelled = threading.Event()
+        self.lock = threading.Lock()
+        self.processes = set()
 
     def stop(self):
-        self._stop = True
-        if self._proc and self._proc.poll() is None:
+        self.cancelled.set()
+        with self.lock:
+            active = list(self.processes)
+        for proc in active:
             try:
-                self._proc.terminate()
-            except Exception:
+                proc.terminate()
+            except OSError:
                 pass
 
-    def run(self):
-        ok_cnt = 0
-        fail_cnt = 0
-        for t in self.tasks:
-            if self._stop:
-                break
-            self.row_started.emit(t.row)
+    def _slot(self, workers):
+        while not self.cancelled.is_set():
+            with self.lock:
+                task = next(self.tasks, None)
+            if task is None:
+                return
+            if task.skip:
+                self.row_done.emit(task.row, {"status": "skipped"})
+                continue
+            cmd = task.cmd.copy()
+            cmd[cmd.index("-w") + 1] = str(workers)
             try:
-                self._proc = subprocess.Popen(t.cmd, **popen_kwargs())
-                last_obj = None
-                objs = []
-                assert self._proc.stdout is not None
-                for line in self._proc.stdout:
-                    s = line.strip()
-                    if s.startswith("{") and s.endswith("}"):
-                        try:
-                            obj = json.loads(s)
-                            objs.append(obj)
-                            last_obj = obj
-                        except Exception:
-                            pass
-                stderr_txt = self._proc.stderr.read() if self._proc.stderr else ""
-                rc = self._proc.wait()
-                self._proc = None
-                if t.is_dir and objs:
-                    ok_sub = sum(1 for o in objs if o.get("status") in ("ok", "skipped", "dry_run"))
-                    tot_orig = sum(o.get("orig_bytes", 0) for o in objs)
-                    tot_out = sum(o.get("out_bytes", 0) for o in objs)
-                    rts = [o.get("total_rt", 0.0) for o in objs if o.get("total_rt", 0.0) > 0]
-                    res = {
-                        "status": "ok" if rc == 0 else "error",
-                        "batch_ok": ok_sub,
-                        "batch_tot": len(objs),
-                        "orig_bytes": tot_orig,
-                        "out_bytes": tot_out,
-                        "total_rt": sum(rts) / len(rts) if rts else 0.0,
-                        "error": stderr_txt.strip() if rc != 0 else "",
-                    }
-                elif last_obj:
-                    res = last_obj
-                    if rc != 0 and res.get("status") == "ok":
-                        res["status"] = "error"
-                        res["error"] = stderr_txt.strip() or f"exit {rc}"
-                else:
-                    res = {"status": "ok" if rc == 0 else "error", "error": stderr_txt.strip() or f"exit {rc}"}
-            except Exception as e:
-                res = {"status": "error", "error": str(e)}
+                with self.lock:
+                    if self.cancelled.is_set():
+                        return
+                    proc = subprocess.Popen(cmd, **popen_kwargs())
+                    self.processes.add(proc)
+                self.row_started.emit(task.row, workers)
+                try:
+                    # Read both pipes together. A long stderr stream must not stall a job.
+                    stdout, stderr = proc.communicate()
+                finally:
+                    with self.lock:
+                        self.processes.discard(proc)
+                result = None
+                for line in reversed(stdout.splitlines()):
+                    if line.lstrip().startswith("{"):
+                        result = json.loads(line)
+                        break
+                if proc.returncode or not isinstance(result, dict):
+                    result = {"status": "stopped" if self.cancelled.is_set() else "error",
+                              "error": stderr.strip() or (result or {}).get("error") or f"exit {proc.returncode}"}
+            except Exception as exc:
+                result = {"status": "error", "error": str(exc)}
+            result["destination"] = str(task.dst)
+            self.row_done.emit(task.row, result)
 
-            if res.get("status") in ("ok", "skipped", "dry_run"):
-                ok_cnt += 1
-            else:
-                fail_cnt += 1
-            self.row_done.emit(t.row, res)
-        self.all_finished.emit(ok_cnt, fail_cnt)
+    def run(self):
+        threads = [threading.Thread(target=self._slot, args=(n,)) for n in self.slots]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
 
 
 class AnalyzeWorker(QThread):
@@ -620,8 +708,73 @@ class DropLineEdit(QLineEdit):
 
 
 # =============================================================================
-# Main FlatFLAC 1.3.0 Window
+# Main FlatFLAC 1.4.0 Window
 # =============================================================================
+class QCheckBox(BaseCheckBox):
+    """Keep the platform's checkbox semantics and draw a DPI-independent tick."""
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self.isChecked():
+            return
+        opt = QStyleOptionButton()
+        self.initStyleOption(opt)
+        r = self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, opt, self)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(r.center())
+        painter.setPen(QPen(QColor("#09232F"), 1.9, Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawLine(-4, 0, -1, 3)
+        painter.drawLine(-1, 3, 5, -3)
+        painter.end()
+
+
+class DevicePicker(QComboBox):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(self.width() - 14, self.height() // 2)
+        painter.setPen(QPen(QColor("#72D9EA" if self.isEnabled() else "#52647C"), 1.6))
+        painter.drawLine(-4, -2, 0, 2)
+        painter.drawLine(0, 2, 4, -2)
+        painter.end()
+
+
+class Stepper(QFrame):
+    """Allocate separate space to the editor and buttons at any device scale."""
+    def __init__(self, spin, width):
+        super().__init__()
+        self.setObjectName("stepper")
+        self.setFocusProxy(spin)
+        bar = QHBoxLayout(self)
+        bar.setContentsMargins(1, 1, 1, 1)
+        bar.setSpacing(0)
+        spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        spin.setFixedWidth(max(width, spin.fontMetrics().horizontalAdvance(
+            spin.textFromValue(spin.maximum()) + spin.suffix()) + 10))
+        self.minus = QPushButton("−")
+        self.plus = QPushButton("+")
+        for btn, key, method in ((self.minus, "less", spin.stepDown), (self.plus, "more", spin.stepUp)):
+            btn.setObjectName(key)
+            btn.setFixedSize(24, 28)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.setAutoRepeat(True)
+            btn.setAutoRepeatInterval(95)
+            btn.clicked.connect(method)
+        bar.addWidget(self.minus)
+        bar.addWidget(spin)
+        bar.addWidget(self.plus)
+        self.setFixedSize(self.sizeHint())
+        def sync():
+            self.minus.setEnabled(spin.value() > spin.minimum())
+            self.plus.setEnabled(spin.value() < spin.maximum())
+        self.sync = sync
+        spin.valueChanged.connect(sync)
+        sync()
+
+
 class FlatFlacWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -630,6 +783,10 @@ class FlatFlacWindow(QMainWindow):
         self.icon_path = find_icon_path()
         self.hw_devices = self._probe_devices()
         self.queue_items: list[Path] = []
+        self._roots: dict[Path, Path] = {}
+        self._active: set[int] = set()
+        self._busy = False
+        self._checking = False
         self.custom_out_dir: Optional[Path] = None
         self.in_place = False
         self.last_out_dir: Optional[Path] = None
@@ -770,9 +927,6 @@ class FlatFlacWindow(QMainWindow):
         self.lbl_drop_title = QLabel()
         self.lbl_drop_title.setObjectName("dropTitle")
         self.lbl_drop_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_drop_sub = QLabel()
-        self.lbl_drop_sub.setObjectName("dropSub")
-        self.lbl_drop_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         em_btns = QHBoxLayout()
         em_btns.setSpacing(10)
         em_btns.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -785,7 +939,6 @@ class FlatFlacWindow(QMainWindow):
         em_l.addStretch()
         em_l.addWidget(em_icon)
         em_l.addWidget(self.lbl_drop_title)
-        em_l.addWidget(self.lbl_drop_sub)
         em_l.addSpacing(4)
         em_l.addLayout(em_btns)
         em_l.addStretch()
@@ -801,6 +954,12 @@ class FlatFlacWindow(QMainWindow):
         q_bar.setSpacing(8)
         self.btn_q_files = QPushButton()
         self.btn_q_dir = QPushButton()
+        self.chk_all = QCheckBox()
+        self.chk_all.clicked.connect(self._check_all)
+        self.btn_remove = QPushButton()
+        self.btn_remove.setObjectName("ghostBtn")
+        self.btn_remove.clicked.connect(self._remove_checked)
+        self.btn_remove.setEnabled(False)
         self.btn_q_clear = QPushButton()
         self.btn_q_clear.setObjectName("ghostBtn")
         self.btn_q_files.clicked.connect(self._pick_files)
@@ -808,8 +967,10 @@ class FlatFlacWindow(QMainWindow):
         self.btn_q_clear.clicked.connect(self._clear_queue)
         q_bar.addWidget(self.btn_q_files)
         q_bar.addWidget(self.btn_q_dir)
+        q_bar.addWidget(self.chk_all)
+        q_bar.addWidget(self.btn_remove)
         q_bar.addWidget(self.btn_q_clear)
-        q_bar.addStretch()
+
 
         self.lbl_out_path = QLabel()
         self.lbl_out_path.setObjectName("muted")
@@ -818,12 +979,20 @@ class FlatFlacWindow(QMainWindow):
         self.btn_out_pick.clicked.connect(self._pick_out_dir)
         self.chk_inplace = QCheckBox()
         self.chk_inplace.toggled.connect(self._on_inplace_toggled)
-        q_bar.addWidget(self.lbl_out_path)
+        self.btn_reset_out = QPushButton()
+        self.btn_reset_out.setObjectName("ghostBtn")
+        self.btn_reset_out.clicked.connect(self._reset_out_dir)
+        self.lbl_out_path.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.lbl_out_path.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        q_bar.addWidget(self.lbl_out_path, 1)
         q_bar.addWidget(self.btn_out_pick)
+        q_bar.addWidget(self.btn_reset_out)
         q_bar.addWidget(self.chk_inplace)
         q_l.addLayout(q_bar)
 
         self.table = QTableWidget(0, 6)
+        self.table.itemChanged.connect(self._on_item_changed)
+        self.table.cellDoubleClicked.connect(self._reveal_source)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -860,14 +1029,14 @@ class FlatFlacWindow(QMainWindow):
         self.preset_grp.idClicked.connect(self._on_preset_changed)
 
         self.spin_snr = QDoubleSpinBox()
-        self.spin_snr.setRange(25.0, 96.0)
+        self.spin_snr.setRange(MIN_CUSTOM_SNR, 96.0)
         self.spin_snr.setSingleStep(1.0)
         self.spin_snr.setValue(55.0)
         self.spin_snr.setSuffix(" dB")
-        self.spin_snr.setFixedWidth(92)
-        self.spin_snr.setVisible(False)
+        self.step_snr = Stepper(self.spin_snr, 74)
+        self.step_snr.setVisible(False)
         self.spin_snr.valueChanged.connect(self._update_cmd_preview)
-        row1.addWidget(self.spin_snr)
+        row1.addWidget(self.step_snr)
 
         self.spin_br = QDoubleSpinBox()
         self.spin_br.setRange(96.0, 3200.0)
@@ -875,10 +1044,10 @@ class FlatFlacWindow(QMainWindow):
         self.spin_br.setValue(440.0)
         self.spin_br.setDecimals(0)
         self.spin_br.setSuffix(" kbps")
-        self.spin_br.setFixedWidth(104)
-        self.spin_br.setVisible(False)
+        self.step_br = Stepper(self.spin_br, 78)
+        self.step_br.setVisible(False)
         self.spin_br.valueChanged.connect(self._update_cmd_preview)
-        row1.addWidget(self.spin_br)
+        row1.addWidget(self.step_br)
 
         row1.addStretch()
 
@@ -922,19 +1091,24 @@ class FlatFlacWindow(QMainWindow):
         self.api_grp.addButton(self.btn_api_cl, 1)
         self.api_grp.idClicked.connect(self._on_api_changed)
 
-        self.cmb_gpu_dev = QComboBox()
-        self.cmb_gpu_dev.setMinimumWidth(220)
+        self.cmb_gpu_dev = DevicePicker()
+        self.cmb_gpu_dev.setMinimumWidth(225)
+        self.cmb_gpu_dev.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.cmb_gpu_dev.setMaximumWidth(360)
+        self.cmb_gpu_dev.setMinimumContentsLength(20)
         self.cmb_gpu_dev.currentIndexChanged.connect(self._on_gpu_dev_changed)
 
         for w in (self.lbl_gpu_api, self.btn_api_vk, self.btn_api_cl, self.cmb_gpu_dev):
             w.setVisible(False)
             row2.addWidget(w)
 
+        row2.setStretchFactor(self.cmb_gpu_dev, 1)
         row2.addStretch()
         self.lbl_hw_summary = QLabel()
         self.lbl_hw_summary.setObjectName("muted")
         row2.addWidget(self.lbl_hw_summary)
         cc_l.addLayout(row2)
+        self.ctrl_card = ctrl_card
         el.addWidget(ctrl_card)
 
         # ---- Collapsible Advanced Drawer ----
@@ -945,24 +1119,25 @@ class FlatFlacWindow(QMainWindow):
         dr_l.setContentsMargins(14, 11, 14, 11)
         dr_l.setSpacing(8)
 
-        g_adv = QHBoxLayout()
-        g_adv.setSpacing(12)
+        g_adv = QGridLayout()
+        g_adv.setHorizontalSpacing(18)
+        g_adv.setVerticalSpacing(10)
         self.chk_max_br = QCheckBox()
         self.chk_max_br.toggled.connect(self._on_max_br_toggled)
         self.spin_max_br = QDoubleSpinBox()
         self.spin_max_br.setRange(128.0, 3200.0)
         self.spin_max_br.setValue(520.0)
         self.spin_max_br.setDecimals(0)
-        self.spin_max_br.setEnabled(False)
-        self.spin_max_br.setFixedWidth(80)
+        self.step_max_br = Stepper(self.spin_max_br, 50)
+        self.step_max_br.setEnabled(False)
         self.spin_max_br.valueChanged.connect(self._update_cmd_preview)
 
         self.lbl_jobs = QLabel()
         self.lbl_jobs.setObjectName("muted")
         self.spin_jobs = QSpinBox()
         self.spin_jobs.setRange(1, 16)
-        self.spin_jobs.setValue(1)
-        self.spin_jobs.setFixedWidth(56)
+        self.spin_jobs.setValue(min(2, os.cpu_count() or 1))
+        self.step_jobs = Stepper(self.spin_jobs, 34)
         self.spin_jobs.valueChanged.connect(self._update_cmd_preview)
 
         self.lbl_workers = QLabel()
@@ -970,25 +1145,24 @@ class FlatFlacWindow(QMainWindow):
         self.spin_workers = QSpinBox()
         self.spin_workers.setRange(1, 32)
         self.spin_workers.setValue(min(os.cpu_count() or 8, 8))
-        self.spin_workers.setFixedWidth(56)
-        self.spin_workers.valueChanged.connect(self._update_cmd_preview)
+        self.step_workers = Stepper(self.spin_workers, 34)
+        self.spin_workers.valueChanged.connect(self._update_budget)
+        self.spin_jobs.setMaximum(min(16, self.spin_workers.value()))
 
-        self.lbl_dev = QLabel()
-        self.lbl_dev.setObjectName("muted")
-        self.spin_dev = QSpinBox()
-        self.spin_dev.setRange(0, 8)
-        self.spin_dev.setValue(0)
-        self.spin_dev.setFixedWidth(52)
-        self.spin_dev.valueChanged.connect(self._update_cmd_preview)
+        self.lbl_budget = QLabel()
+        self.lbl_budget.setObjectName("muted")
+        g_adv.addWidget(self.lbl_budget, 0, 3)
+        g_adv.setColumnStretch(3, 1)
+        for col, (label, field) in enumerate(((self.chk_max_br, self.step_max_br),
+                (self.lbl_jobs, self.step_jobs), (self.lbl_workers, self.step_workers))):
+            section = QHBoxLayout()
+            section.setSpacing(8)
+            section.addWidget(label)
+            section.addWidget(field)
+            section.addStretch(1)
+            g_adv.addLayout(section, 0, col)
+            g_adv.setColumnStretch(col, 1)
 
-        for w in (self.chk_max_br, self.spin_max_br, self.lbl_jobs, self.spin_jobs,
-                  self.lbl_workers, self.spin_workers, self.lbl_dev, self.spin_dev):
-            g_adv.addWidget(w)
-        g_adv.addStretch()
-        dr_l.addLayout(g_adv)
-
-        flags_row = QHBoxLayout()
-        flags_row.setSpacing(14)
         self.chk_rec = QCheckBox(); self.chk_rec.setChecked(True)
         self.chk_smaller = QCheckBox(); self.chk_smaller.setChecked(True)
         self.chk_skip = QCheckBox()
@@ -996,17 +1170,22 @@ class FlatFlacWindow(QMainWindow):
         self.chk_dry = QCheckBox()
         self.chk_nometa = QCheckBox()
         self.chk_notag = QCheckBox()
-        for c in (self.chk_rec, self.chk_smaller, self.chk_skip, self.chk_force,
-                  self.chk_dry, self.chk_nometa, self.chk_notag):
+        self.chk_force.setObjectName("overwrite")
+        self.chk_inplace.setObjectName("overwrite")
+        # CLI resolves --skip-existing before --force. Never display contradictory choices.
+        self.chk_skip.toggled.connect(lambda on: on and self.chk_force.setChecked(False))
+        self.chk_force.toggled.connect(lambda on: on and self.chk_skip.setChecked(False))
+        for i, c in enumerate((self.chk_rec, self.chk_smaller, self.chk_skip, self.chk_force,
+                               self.chk_dry, self.chk_nometa, self.chk_notag)):
             c.toggled.connect(self._update_cmd_preview)
-            flags_row.addWidget(c)
-        flags_row.addStretch()
-        dr_l.addLayout(flags_row)
+            g_adv.addWidget(c, 1 + i // 4, i % 4, Qt.AlignmentFlag.AlignLeft)
+        dr_l.addLayout(g_adv)
 
         cmd_row = QHBoxLayout()
         cmd_row.setSpacing(8)
         self.txt_cmd = QLineEdit()
         self.txt_cmd.setReadOnly(True)
+        self.txt_cmd.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.txt_cmd.setFont(QFont("Consolas", 10))
         self.btn_copy = QPushButton()
         self.btn_copy.setObjectName("ghostBtn")
@@ -1124,13 +1303,19 @@ class FlatFlacWindow(QMainWindow):
         self.btn_lang.setText("EN" if self.lang == "zh" else "中文")
 
         self.lbl_drop_title.setText(t("drop_title"))
-        self.lbl_drop_sub.setText(t("drop_sub"))
         self.btn_em_files.setText(t("add_files"))
         self.btn_em_dir.setText(t("add_folder"))
         self.btn_q_files.setText(t("add_files"))
         self.btn_q_dir.setText(t("add_folder"))
         self.btn_q_clear.setText(t("clear"))
+        self.btn_reset_out.setText(t("reset"))
+        self.chk_all.setText(t("select_all"))
+        self.btn_remove.setText(t("remove"))
+        self.btn_reset_out.setToolTip("恢复到来源目录下的 flatflac_output" if self.lang == "zh" else "Restore flatflac_output inside the source directory")
+        self.btn_remove.setToolTip("只移除列表项，保留源文件" if self.lang == "zh" else "Remove entries from the queue only. Keep originals.")
+        self.spin_snr.setToolTip("30.79 dB 为量化噪声估算值。整曲实际 SNR 可能更高。" if self.lang == "zh" else "30.79 dB is a quantization estimate. Actual whole-track SNR can be higher.")
         self.btn_out_pick.setText(t("choose_out"))
+        self.chk_inplace.setToolTip("直接替换源文件。保留原件请关闭此项。" if self.lang == "zh" else "Replace the source file. Leave off to keep the original.")
         self.chk_inplace.setText("原地覆盖" if self.lang == "zh" else "In-place")
         self._refresh_out_label()
 
@@ -1138,6 +1323,13 @@ class FlatFlacWindow(QMainWindow):
             t("col_file"), t("col_size"), t("col_br"), t("col_snr"), t("col_speed"), t("col_status")
         ])
 
+        for row in range(self.table.rowCount()):
+            item = self.table.item(row, 5)
+            if item:
+                for key in ("st_wait", "st_run", "st_ok", "st_skip", "st_dry", "st_err"):
+                    if item.text() in (I18N["en"][key], I18N["zh"][key]):
+                        item.setText(t(key))
+                        break
         pkeys = ["preset_compact", "preset_balanced", "preset_quality", "preset_snr", "preset_bitrate"]
         for b, k in zip(self.preset_btns, pkeys):
             b.setText(t(k))
@@ -1157,11 +1349,19 @@ class FlatFlacWindow(QMainWindow):
         self.chk_max_br.setText(t("max_br"))
         self.lbl_jobs.setText(t("jobs"))
         self.lbl_workers.setText(t("workers"))
-        self.lbl_dev.setText(t("device"))
+        self.cmb_gpu_dev.setAccessibleName(t("gpu_dev"))
         self.chk_rec.setText(t("recursive"))
         self.chk_smaller.setText(t("keep_smaller"))
         self.chk_skip.setText(t("skip_existing"))
         self.chk_force.setText(t("force"))
+        self.chk_force.setToolTip("允许覆盖已有输出，并跳过重复压缩保护。原地修改源文件需另选“原地覆盖”。"
+            if self.lang == "zh" else "Overwrite existing outputs and bypass the re-encoding guard. Replacing the source requires In-place.")
+        self.chk_rec.setToolTip("添加文件夹时展开子目录，已添加的曲目不受影响" if self.lang == "zh" else "Include subfolders on import. Existing queue entries stay unchanged.")
+        self.lbl_jobs.setToolTip("同时处理的文件数，最多等于总线程数" if self.lang == "zh" else "Simultaneous tracks, limited by the total thread budget.")
+        self.lbl_workers.setToolTip("所有并行曲目共享的 CPU 工作线程上限" if self.lang == "zh" else "CPU worker budget shared across all simultaneous tracks.")
+        for spin, label in ((self.spin_jobs, self.lbl_jobs), (self.spin_workers, self.lbl_workers),
+                            (self.spin_max_br, self.chk_max_br)):
+            spin.setAccessibleName(label.text())
         self.chk_dry.setText(t("dry_run"))
         self.chk_nometa.setText(t("no_meta"))
         self.chk_notag.setText(t("no_tag"))
@@ -1189,6 +1389,7 @@ class FlatFlacWindow(QMainWindow):
     def _toggle_lang(self):
         self.lang = "en" if self.lang == "zh" else "zh"
         self._apply_i18n()
+        self._update_cmd_preview()
 
     def _switch_page(self, idx: int):
         self.stack.setCurrentIndex(idx)
@@ -1198,8 +1399,8 @@ class FlatFlacWindow(QMainWindow):
         self.drawer.setVisible(on)
 
     def _on_preset_changed(self, idx: int):
-        self.spin_snr.setVisible(idx == 3)
-        self.spin_br.setVisible(idx == 4)
+        self.step_snr.setVisible(idx == 3)
+        self.step_br.setVisible(idx == 4)
         self.chk_max_br.setEnabled(idx != 4)
         if idx == 4:
             self.chk_max_br.setChecked(False)
@@ -1217,60 +1418,76 @@ class FlatFlacWindow(QMainWindow):
         self._update_cmd_preview()
 
     def _on_gpu_dev_changed(self, idx: int):
-        if idx >= 0:
-            self.spin_dev.blockSignals(True)
-            self.spin_dev.setValue(idx)
-            self.spin_dev.blockSignals(False)
+        self.cmb_gpu_dev.setToolTip(self.cmb_gpu_dev.currentText())
         self._update_cmd_preview()
 
     def _refresh_gpu_combo(self):
-        api_key = "vulkan" if self.api_grp.checkedId() == 0 else "opencl"
-        devs = self.hw_devices.get(api_key, [])
-        cur = max(0, self.spin_dev.value())
-        self.cmb_gpu_dev.blockSignals(True)
-        self.cmb_gpu_dev.clear()
-        if devs:
-            for i, name in enumerate(devs):
-                self.cmb_gpu_dev.addItem(f"GPU {i}: {name}")
-            self.cmb_gpu_dev.setCurrentIndex(min(cur, len(devs) - 1))
-        else:
-            self.cmb_gpu_dev.addItem(self.tr_s("gpu_none"))
-        self.cmb_gpu_dev.blockSignals(False)
-
-        vk_list = self.hw_devices.get("vulkan", [])
-        cl_list = self.hw_devices.get("opencl", [])
-        if self.hw_grp.checkedId() == 0:
-            if vk_list:
-                self.lbl_hw_summary.setText(f"Auto → Vulkan ({vk_list[0]})")
-            elif cl_list:
-                self.lbl_hw_summary.setText(f"Auto → OpenCL ({cl_list[0]})")
-            else:
-                self.lbl_hw_summary.setText("Auto → CPU (AVX2+FMA3)")
-        elif self.hw_grp.checkedId() == 1:
-            self.lbl_hw_summary.setText(f"CPU ({os.cpu_count() or 8} threads · AVX2+FMA3)")
-        else:
-            self.lbl_hw_summary.setText("")
+        mode = self.hw_grp.checkedId()
+        combo = self.cmb_gpu_dev
+        combo.setVisible(mode != 1)
+        self.lbl_hw_summary.setVisible(mode != 2)
+        if mode == 1:
+            self.lbl_hw_summary.setText("CPU (AVX2 + FMA3)")
+            return
+        api = ("vulkan" if self.hw_devices.get("vulkan") else "opencl") if mode == 0 else (
+            "vulkan" if self.btn_api_vk.isChecked() else "opencl")
+        devices = self.hw_devices.get(api, [])
+        previous = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        for i, name in enumerate(devices):
+            combo.addItem(f"{i} · {name}", (name, i))
+            combo.setItemData(i, name, Qt.ItemDataRole.ToolTipRole)
+        if not devices:
+            combo.addItem(self.tr_s("gpu_none"))
+        elif mode == 2 and previous:
+            name, index = previous
+            if index < len(devices) and devices[index] == name:
+                combo.setCurrentIndex(index)
+            elif name in devices:
+                combo.setCurrentIndex(devices.index(name))
+        combo.setEnabled(mode == 2 and bool(devices))
+        hint = ("切换到显卡 GPU 后可选择设备" if self.lang == "zh" else "Switch to GPU to select a device.")
+        combo.setToolTip(combo.currentText() + ("\n" + hint if mode == 0 else ""))
+        combo.blockSignals(False)
+        if mode == 0:
+            api_label = "Vulkan" if api == "vulkan" else "OpenCL"
+            self.lbl_hw_summary.setText(("Auto · " + api_label) if devices else "Auto · CPU")
+            self.lbl_hw_summary.setToolTip("短于 15 秒的音频自动使用 CPU" if self.lang == "zh" else "Auto uses CPU below 15 seconds.")
 
     def _on_max_br_toggled(self, on: bool):
-        self.spin_max_br.setEnabled(on)
+        self.step_max_br.setEnabled(on)
         self._update_cmd_preview()
 
     def _on_inplace_toggled(self, on: bool):
         self.in_place = on
-        self.btn_out_pick.setEnabled(not on)
+        self.btn_out_pick.setEnabled(not on and not self._busy)
+        self._refresh_out_label()
+        self._update_cmd_preview()
+
+    def _reset_out_dir(self):
+        self.custom_out_dir = None
+        self.chk_inplace.setChecked(False)
         self._refresh_out_label()
         self._update_cmd_preview()
 
     def _refresh_out_label(self):
+        label = self.tr_s("out_auto")
         if self.in_place:
-            self.lbl_out_path.setText(self.tr_s("out_inplace"))
+            label = self.tr_s("out_inplace")
         elif self.custom_out_dir:
-            s = str(self.custom_out_dir)
-            if len(s) > 34:
-                s = "…" + s[-32:]
-            self.lbl_out_path.setText(self.tr_s("out_custom") + s)
-        else:
-            self.lbl_out_path.setText(self.tr_s("out_auto"))
+            label = self.tr_s("out_custom") + str(self.custom_out_dir)
+        self.btn_reset_out.setEnabled(not self._busy and (self.in_place or self.custom_out_dir is not None))
+        self.lbl_out_path.setToolTip(label)
+        if self.lbl_out_path.width() < 145 and not self.custom_out_dir and not self.in_place:
+            label = DEFAULT_FOLDER
+        self.lbl_out_path.setText(self.lbl_out_path.fontMetrics().elidedText(
+            label, Qt.TextElideMode.ElideMiddle, max(0, self.lbl_out_path.width())))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "btn_reset_out"):
+            QTimer.singleShot(0, self._refresh_out_label)
 
     # =========================================================================
     # Queue Management
@@ -1294,45 +1511,112 @@ class FlatFlacWindow(QMainWindow):
             self._refresh_out_label()
             self._update_cmd_preview()
 
+    def _import_files(self, paths):
+        for src in paths:
+            if src.is_file() and src.suffix.lower() in AUDIO_EXTS:
+                yield src, None
+            elif src.is_dir():
+                for parent, dirs, names in os.walk(src):
+                    dirs[:] = sorted(name for name in dirs if
+                        name.casefold() not in (DEFAULT_FOLDER, "flatflac_out")
+                        and not (Path(parent) / name).is_symlink()
+                        and (not self.custom_out_dir or (Path(parent) / name).resolve() != self.custom_out_dir.resolve()))
+                    for name in sorted(names):
+                        path = Path(parent) / name
+                        if path.suffix.lower() in AUDIO_EXTS and path.is_file():
+                            yield path, src
+                    if not self.chk_rec.isChecked():
+                        break
+
     def _add_paths(self, paths: list[Path]):
-        existing = set(self.queue_items)
-        added = 0
-        for p in paths:
-            if not p.exists():
-                continue
-            if p.is_file() and p.suffix.lower() not in AUDIO_EXTS:
-                continue
-            if p in existing:
-                continue
-            self.queue_items.append(p)
-            existing.add(p)
-            row = self.table.rowCount()
-            self.table.insertRow(row)
-            label = f"📁 {p.name}" if p.is_dir() else p.name
-            it0 = QTableWidgetItem(label)
-            it0.setToolTip(str(p))
-            sz = "DIR" if p.is_dir() else fmt_bytes(p.stat().st_size)
-            self.table.setItem(row, 0, it0)
-            self.table.setItem(row, 1, QTableWidgetItem(sz))
-            self.table.setItem(row, 2, QTableWidgetItem("—"))
-            self.table.setItem(row, 3, QTableWidgetItem("—"))
-            self.table.setItem(row, 4, QTableWidgetItem("—"))
-            st_it = QTableWidgetItem(self.tr_s("st_wait"))
-            st_it.setForeground(QColor("#8B96A8"))
-            self.table.setItem(row, 5, st_it)
-            added += 1
+        if self._busy:
+            return
+        existing = {p.resolve() for p in self.queue_items}
+        self.table.setUpdatesEnabled(False)
+        self._checking = True
+        try:
+            for p, root in self._import_files(paths):
+                key = p.resolve()
+                if key in existing:
+                    continue
+                try:
+                    size = p.stat().st_size
+                except OSError:
+                    continue
+                if root:
+                    self._roots[p] = root
+                self.queue_items.append(p)
+                existing.add(key)
+                row = self.table.rowCount()
+                self.table.insertRow(row)
+                label = str(p.relative_to(root)) if root else p.name
+                item = QTableWidgetItem(label)
+                item.setData(Qt.ItemDataRole.UserRole, label)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Unchecked)
+                item.setToolTip(self._source_tip(p))
+                self.table.setItem(row, 0, item)
+                self.table.setItem(row, 1, QTableWidgetItem(fmt_bytes(size)))
+                for c in (2, 3, 4):
+                    self.table.setItem(row, c, QTableWidgetItem("—"))
+                self.table.setItem(row, 5, QTableWidgetItem(self.tr_s("st_wait")))
+        finally:
+            self.table.setUpdatesEnabled(True)
+            self._checking = False
         if self.queue_items:
             self.queue_stack.setCurrentIndex(1)
             self.drop_card.setObjectName("card")
             self.drop_card.style().polish(self.drop_card)
-        if added:
+            self._sync_checks()
+            QTimer.singleShot(0, self._refresh_out_label)
             self._update_cmd_preview()
+        else:
+            self.lbl_status.setText(self.tr_s("empty_folder"))
+
+    def _checked_rows(self):
+        return [i for i in range(self.table.rowCount())
+                if self.table.item(i, 0).checkState() == Qt.CheckState.Checked]
+
+    def _on_item_changed(self, item):
+        if not self._checking and item.column() == 0:
+            self._sync_checks()
+
+    def _sync_checks(self):
+        count = len(self._checked_rows())
+        self.chk_all.setChecked(bool(count) and count == self.table.rowCount())
+        self.btn_remove.setEnabled(not self._busy and count > 0)
+
+    def _check_all(self, on):
+        self._checking = True
+        try:
+            for row in range(self.table.rowCount()):
+                self.table.item(row, 0).setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+        finally:
+            self._checking = False
+        self._sync_checks()
+
+    def _remove_checked(self):
+        if self._busy:
+            return
+        rows = self._checked_rows()
+        for row in reversed(rows):
+            self._roots.pop(self.queue_items.pop(row), None)
+            self.table.removeRow(row)
+        if not self.queue_items:
+            self._clear_queue()
+        else:
+            self.prog.setValue(0)
+            self._sync_checks()
+            self._update_cmd_preview()
+        self.lbl_status.setText(self.tr_s("removed").format(count=len(rows)))
 
     def _clear_queue(self):
-        if self.worker and self.worker.isRunning():
+        if self._busy:
             return
         self.queue_items.clear()
+        self._roots.clear()
         self.table.setRowCount(0)
+        self._sync_checks()
         self.prog.setValue(0)
         self.queue_stack.setCurrentIndex(0)
         self.drop_card.setObjectName("dropZone")
@@ -1368,8 +1652,9 @@ class FlatFlacWindow(QMainWindow):
             be = "auto"
         if be != "auto":
             flags += ["--backend", be]
-        if self.spin_dev.value() > 0:
-            flags += ["--device", str(self.spin_dev.value())]
+        device = self.cmb_gpu_dev.currentData()
+        if hw_id == 2 and device and device[1] > 0:
+            flags += ["--device", str(device[1])]
         if self.spin_workers.value() != min(os.cpu_count() or 8, 8):
             flags += ["-w", str(self.spin_workers.value())]
         if self.btn_compat.isChecked():
@@ -1393,38 +1678,101 @@ class FlatFlacWindow(QMainWindow):
     def _resolve_dst(self, src: Path) -> Path:
         if self.in_place:
             return src
-        out_root = self.custom_out_dir if self.custom_out_dir else (src.parent / "flatflac_out")
-        if src.is_dir():
-            return out_root / src.name if self.custom_out_dir else (src.parent / f"{src.name}_flatflac")
-        return out_root / f"{src.stem}.flac"
+        root = self._roots.get(src)
+        if root:
+            base = self.custom_out_dir / root.name if self.custom_out_dir else root / DEFAULT_FOLDER
+            return base / src.relative_to(root).with_suffix(".flac")
+        return (self.custom_out_dir or src.parent / DEFAULT_FOLDER) / (src.stem + ".flac")
+
+    def _update_budget(self):
+        self.spin_jobs.setMaximum(min(16, self.spin_workers.value()))
+        self.step_jobs.sync()
+        self._update_cmd_preview()
+
+    def _slots(self):
+        total = self.spin_workers.value()
+        jobs = min(self.spin_jobs.value(), total, max(1, len(self.queue_items)))
+        share, extra = divmod(total, jobs)
+        return [share + int(i < extra) for i in range(jobs)]
 
     def _build_cmd_for(self, src: Path, dst: Path) -> list[str]:
-        exe = str(self.cli_bin) if self.cli_bin else "flatflac"
-        cmd = [exe, str(src)]
-        if self.in_place:
-            cmd.append("--in-place")
-        else:
-            cmd += ["-o", str(dst)]
-        if src.is_dir():
-            if self.chk_rec.isChecked():
-                cmd.append("-r")
-            if self.spin_jobs.value() > 1:
-                cmd += ["-j", str(self.spin_jobs.value())]
-        cmd += self._mode_flags()
-        cmd.append("--json")
-        return cmd
+        cmd = [str(self.cli_bin or "flatflac"), str(src)]
+        cmd.extend(["--in-place"] if self.in_place else ["-o", str(dst)])
+        flags = self._mode_flags()
+        if "-w" in flags:
+            i = flags.index("-w")
+            del flags[i:i+2]
+        return cmd + flags + ["-w", str(self._slots()[0]), "--json"]
+
+    def _plan(self, preview=False):
+        tasks, renamed = [], []
+        inputs = {src.resolve() for src in self.queue_items}
+        claimed = set()
+        for row, src in enumerate(self.queue_items):
+            dst = original = self._resolve_dst(src)
+            skip = False
+            if not self.in_place:
+                name = dst.resolve()
+                if self.chk_skip.isChecked() and (name in claimed or dst.exists()):
+                    skip = True
+                else:
+                    serial = 0
+                    while (name in inputs or name in claimed or dst.is_dir()
+                           or (os.path.lexists(dst) and not self.chk_force.isChecked())):
+                        serial += 1
+                        dst = original.with_name(f"{original.stem} ({serial}){original.suffix}")
+                        name = dst.resolve()
+                    if serial:
+                        renamed.append((src, dst))
+                claimed.add(name)
+            tasks.append(QueueTask(row, src, dst, self._build_cmd_for(src, dst), skip))
+            if preview:
+                break
+        return tasks, renamed
+
+    def _confirm_names(self, renamed):
+        box = QMessageBox(self)
+        if hasattr(QMessageBox, "Option"):
+            box.setOption(QMessageBox.Option.DontUseNativeDialog)
+        box.setWindowTitle(self.tr_s("conflict_title"))
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(self.tr_s("conflict").format(count=len(renamed)))
+        box.setInformativeText("\n".join(f"{src.name} → {dst.name}" for src, dst in renamed[:4]))
+        box.setDetailedText("\n".join(f"{src} → {dst}" for src, dst in renamed))
+        box.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(QMessageBox.StandardButton.Ok)
+        box.button(QMessageBox.StandardButton.Ok).setText("继续编码" if self.lang == "zh" else "Continue")
+        box.button(QMessageBox.StandardButton.Cancel).setText("取消" if self.lang == "zh" else "Cancel")
+        # Qt resets its built-in detail button label each time the panel toggles.
+        for button in box.buttons():
+            if box.buttonRole(button) == QMessageBox.ButtonRole.ActionRole:
+                def update_details_label(_checked=False, btn=button):
+                    from PyQt6.QtWidgets import QTextEdit
+                    panel = box.findChild(QTextEdit)
+                    opened = panel is not None and panel.isVisible()
+                    labels = ("显示详情", "收起详情") if self.lang == "zh" else ("Show details", "Hide details")
+                    btn.setText(labels[int(opened)])
+                button.clicked.connect(update_details_label)
+                update_details_label()
+        return box.exec() == QMessageBox.StandardButton.Ok
 
     def _update_cmd_preview(self):
+        slots = self._slots()
+        counts = " + ".join(f"{slots.count(n)} × {n}" for n in sorted(set(slots), reverse=True))
+        self.lbl_budget.setText(("曲数 × 线程   " if self.lang == "zh" else "Jobs × threads   ") + counts)
         if self.queue_items:
-            src = self.queue_items[0]
-            cmd = self._build_cmd_for(src, self._resolve_dst(src))
+            cmd = self._plan(preview=True)[0][0].cmd
         else:
-            exe = "flatflac"
-            cmd = [exe, "<input.flac>", "-o", "<output.flac>"] + self._mode_flags()
-        self.txt_cmd.setText(" ".join(f'"{a}"' if " " in a else a for a in cmd))
+            cmd = ["flatflac", "<input.flac>", "-o", "<output.flac>"] + self._mode_flags()
+        quote = subprocess.list2cmdline if os.name == "nt" else shlex.join
+        self._full_command = quote(cmd)
+        self.txt_cmd.setText(quote([Path(cmd[0]).name, *cmd[1:]]))
+        self.txt_cmd.setCursorPosition(0)
+        self.txt_cmd.setToolTip(self._full_command)
 
     def _copy_cmd(self):
-        QApplication.clipboard().setText(self.txt_cmd.text())
+        QApplication.clipboard().setText(self._full_command)
         self.btn_copy.setText(self.tr_s("copied"))
         QTimer.singleShot(1200, lambda: self.btn_copy.setText(self.tr_s("copy_cmd")))
 
@@ -1432,7 +1780,8 @@ class FlatFlacWindow(QMainWindow):
     # Encoding Execution
     # =========================================================================
     def _on_start_stop(self):
-        if self.worker and self.worker.isRunning():
+        if self._busy:
+            self.btn_start.setEnabled(False)
             self.worker.stop()
             return
         if not self.cli_bin:
@@ -1442,35 +1791,82 @@ class FlatFlacWindow(QMainWindow):
             self._pick_files()
             return
 
-        tasks: list[QueueTask] = []
-        for row, src in enumerate(self.queue_items):
-            dst = self._resolve_dst(src)
-            if not self.in_place and not self.chk_dry.isChecked():
-                (dst if src.is_dir() else dst.parent).mkdir(parents=True, exist_ok=True)
-            tasks.append(QueueTask(row=row, src=src, dst=dst, is_dir=src.is_dir(), cmd=self._build_cmd_for(src, dst)))
-            self.table.setItem(row, 5, QTableWidgetItem(self.tr_s("st_wait")))
-
-        self.last_out_dir = tasks[0].dst if tasks[0].is_dir else tasks[0].dst.parent
+        try:
+            tasks, renamed = self._plan()
+            if renamed and not self.chk_dry.isChecked() and not self._confirm_names(renamed):
+                return
+            if not self.chk_dry.isChecked():
+                for parent in {task.dst.parent for task in tasks if not task.skip}:
+                    parent.mkdir(parents=True, exist_ok=True)
+        except (OSError, RuntimeError) as error:
+            QMessageBox.warning(self, "FlatFLAC", str(error))
+            return
+        for task in tasks:
+            item = self.table.item(task.row, 0)
+            label = item.data(Qt.ItemDataRole.UserRole)
+            if not task.skip and task.dst != self._resolve_dst(task.src):
+                label += f"   →   {task.dst.name}"
+            self._checking = True
+            item.setText(label)
+            item.setToolTip(f"{self._source_tip(task.src)}\n→ {task.dst}")
+            self._checking = False
+            try:
+                size = task.src.stat().st_size
+            except OSError:
+                size = 0
+            self.table.setItem(task.row, 1, QTableWidgetItem(fmt_bytes(size)))
+            for col in (2, 3, 4):
+                self.table.setItem(task.row, col, QTableWidgetItem("—"))
+            self.table.setItem(task.row, 5, QTableWidgetItem(self.tr_s("st_wait")))
+        self.lbl_status.setToolTip("")
+        self.last_out_dir = tasks[0].dst.parent
+        self._active.clear()
+        self._set_busy(True)
+        self.btn_open_out.setEnabled(False)
         self.run_stats = {"ok": 0, "done": 0, "tot": len(tasks), "orig_b": 0, "out_b": 0, "rts": []}
         self.prog.setMaximum(len(tasks))
         self.prog.setValue(0)
         self.btn_start.setObjectName("stopBtn")
         self.btn_start.style().polish(self.btn_start)
         self.btn_start.setText(self.tr_s("stop"))
-        self.lbl_status.setText(self.tr_s("running").format(done=0, tot=len(tasks)))
+        self._progress()
 
-        self.worker = EncodeWorker(tasks)
+        self.worker = EncodeWorker(tasks, self._slots())
         self.worker.row_started.connect(self._on_row_started)
         self.worker.row_done.connect(self._on_row_done)
-        self.worker.all_finished.connect(self._on_all_finished)
+        self.worker.finished.connect(self._on_all_finished)
         self.worker.start()
 
-    def _on_row_started(self, row: int):
+    def _set_busy(self, busy):
+        self._busy = busy
+        for w in (self.btn_q_files, self.btn_q_dir, self.btn_q_clear, self.chk_all,
+                  self.chk_inplace, self.drawer, self.ctrl_card, self.btn_tab_an):
+            w.setEnabled(not busy)
+        self.btn_out_pick.setEnabled(not busy and not self.in_place)
+        self._refresh_out_label()
+        self._sync_checks()
+
+    def closeEvent(self, event):
+        if self._busy or (self.an_worker and self.an_worker.isRunning()):
+            event.ignore()
+            self.lbl_status.setText("请先停止任务或等待处理完成" if self.lang == "zh" else "Stop or finish current tasks before closing.")
+            return
+        super().closeEvent(event)
+
+    def _progress(self):
+        self.lbl_status.setText(self.tr_s("active").format(active=len(self._active),
+                                done=self.run_stats["done"], tot=self.run_stats["tot"]))
+
+    def _on_row_started(self, row, workers):
+        self._active.add(row)
         it = QTableWidgetItem(self.tr_s("st_run"))
+        it.setToolTip(f"CPU × {workers}")
         it.setForeground(QColor("#22D3EE"))
         self.table.setItem(row, 5, it)
+        self._progress()
 
     def _on_row_done(self, row: int, res: dict):
+        self._active.discard(row)
         self.run_stats["done"] += 1
         self.prog.setValue(self.run_stats["done"])
         st = res.get("status", "error")
@@ -1481,6 +1877,10 @@ class FlatFlacWindow(QMainWindow):
             nb = int(res.get("out_bytes", 0))
             self.run_stats["orig_b"] += ob
             self.run_stats["out_b"] += nb
+            if ob and nb:
+                sizes = QTableWidgetItem(size_pair(ob, nb))
+                sizes.setToolTip(size_details(ob, nb))
+                self.table.setItem(row, 1, sizes)
             rt = float(res.get("total_rt", 0.0))
             if rt > 0:
                 self.run_stats["rts"].append(rt)
@@ -1491,7 +1891,9 @@ class FlatFlacWindow(QMainWindow):
             else:
                 kbps = res.get("out_kbps", 0.0)
                 sav = res.get("savings_pct", 0.0)
-                self.table.setItem(row, 2, QTableWidgetItem(f"{kbps:.1f}k (-{sav:.1f}%)"))
+                rate_item = QTableWidgetItem(f"{kbps:.1f}k ({-sav:+.1f}%)")
+                rate_item.setToolTip(budget_tooltip(res, self.lang))
+                self.table.setItem(row, 2, rate_item)
                 snr = res.get("snr_db")
                 self.table.setItem(row, 3, QTableWidgetItem(f"{snr:.2f} dB" if snr else "—"))
             self.table.setItem(row, 4, QTableWidgetItem(f"{rt:.1f}×" if rt > 0 else "—"))
@@ -1503,6 +1905,8 @@ class FlatFlacWindow(QMainWindow):
             it = QTableWidgetItem(tag)
             it.setForeground(QColor("#22C55E"))
             self.table.setItem(row, 5, it)
+        elif st == "stopped":
+            self.table.setItem(row, 5, QTableWidgetItem(self.tr_s("st_stop")))
         elif st in ("skipped", "dry_run"):
             self.run_stats["ok"] += 1
             it = QTableWidgetItem(self.tr_s("st_skip" if st == "skipped" else "st_dry"))
@@ -1514,24 +1918,56 @@ class FlatFlacWindow(QMainWindow):
             it.setToolTip(res.get("error", ""))
             self.table.setItem(row, 5, it)
 
-        self.lbl_status.setText(self.tr_s("running").format(done=self.run_stats["done"], tot=self.run_stats["tot"]))
+        self._progress()
 
-    def _on_all_finished(self, ok_cnt: int, fail_cnt: int):
+    def _on_all_finished(self):
+        self._set_busy(False)
+        self.btn_start.setEnabled(True)
+        ok_cnt = self.run_stats["ok"]
         self.btn_start.setObjectName("primaryBtn")
         self.btn_start.style().polish(self.btn_start)
         self.btn_start.setText(self.tr_s("start"))
         if self.last_out_dir and self.last_out_dir.exists():
             self.btn_open_out.setEnabled(True)
 
+        if self.worker.cancelled.is_set():
+            self.lbl_status.setText(self.tr_s("cancelled").format(**self.run_stats))
+            return
         ob = self.run_stats["orig_b"]
         nb = self.run_stats["out_b"]
-        saved = max(0, ob - nb)
-        pct = (100.0 * saved / ob) if ob > 0 else 0.0
+        comparison = ""
+        if ob and nb:
+            comparison = f" · {size_pair(ob, nb)} ({(nb - ob) / ob:+.1%})"
+            self.lbl_status.setToolTip(size_details(ob, nb))
         rts = self.run_stats["rts"]
         mean_rt = (sum(rts) / len(rts)) if rts else 0.0
         self.lbl_status.setText(
-            self.tr_s("done_summary").format(ok=ok_cnt, tot=self.run_stats["tot"], saved=fmt_bytes(saved), pct=pct, rt=mean_rt)
+            self.tr_s("done_summary").format(ok=ok_cnt, tot=self.run_stats["tot"], comparison=comparison, rt=mean_rt)
         )
+
+    def _source_tip(self, src):
+        hint = "双击打开源文件所在文件夹" if self.lang == "zh" else "Double-click to open the source folder"
+        return f"{src}\n{hint}"
+
+    def _reveal_source(self, row: int, _column: int):
+        if not 0 <= row < len(self.queue_items):
+            return
+        src = self.queue_items[row].absolute()
+        if src.parent.is_dir():
+            if src.is_file() and (os.name == "nt" or sys.platform == "darwin"):
+                try:
+                    if os.name == "nt":
+                        explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+                        subprocess.Popen([str(explorer), "/select,", str(src)])
+                    else:
+                        subprocess.Popen(["open", "-R", str(src)])
+                    return
+                except OSError:
+                    pass
+            if QDesktopServices.openUrl(QUrl.fromLocalFile(str(src.parent))):
+                return
+        msg = "无法打开源文件夹" if self.lang == "zh" else "Cannot open source folder"
+        self.lbl_status.setText(f"{msg} · {src.parent}")
 
     def _open_output_dir(self):
         if not self.last_out_dir or not self.last_out_dir.exists():
@@ -1600,13 +2036,15 @@ def main():
     app = QApplication(sys.argv)
     app.setStyleSheet(QSS)
     win = FlatFlacWindow()
+    if "--english" in sys.argv and win.lang != "en":
+        win._toggle_lang()
     win.show()
 
     # Optional automated screenshot mode for CI/visual QA: --screenshot <enc.png> <an.png>
     if "--screenshot" in sys.argv:
         idx = sys.argv.index("--screenshot")
-        out_enc = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else "gui_130_encode.png"
-        out_an = sys.argv[idx + 2] if idx + 2 < len(sys.argv) else "gui_130_analyze.png"
+        out_enc = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else "gui_140_encode.png"
+        out_an = sys.argv[idx + 2] if idx + 2 < len(sys.argv) else "gui_140_analyze.png"
 
         def snap():
             # Populate realistic demo data if empty so visual layout can be inspected

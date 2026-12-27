@@ -2,31 +2,36 @@
   <img src="docs/assets/icon.png" alt="FlatFLAC" width="52" align="left" style="margin-right: 14px;" />
   <strong>FlatFLAC</strong><br/>
   <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="README.ja.md">日本語</a><br/>
-  <a href="https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.3.0"><strong>v1.3.0 纯 C11 原生 CLI + 独立桌面 GUI</strong></a> · Windows x64 / Linux x86_64 · <a href="cli/GUI.md">GUI.md</a>
+  <a href="https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0"><strong>v1.4.0 纯 C11 原生 CLI + 独立桌面 GUI</strong></a> · Windows x64 / Linux x86_64 · <a href="cli/GUI.md">GUI.md</a>
 </p>
 
 <br clear="left"/>
 
-面向标准 `libFLAC -8`（RFC 9639）的确定性、零权重整数率失真（RDO）预处理器。`v1.3.0` 以**纯 C11 零 Python 核心**彻底重写，内置 **AVX2+FMA3**、内嵌多块长 **Vulkan 1.1 SPIR-V** / **OpenCL 1.2** GPU 加速、适配老旧硬件播放器的固定 2048 块 **`--compat`** 兼容模式，以及毫秒级多线程 AVX2 `--analyze` 质检引擎。
+FlatFLAC 先对 PCM 做有损量化，再用标准 FLAC 编码，普通 FLAC 播放器即可播放。**请保留原始音源。**
 
-在保持 **100% 标准 `.flac` 原生解码兼容**、完整元数据/封面搬运、`0` 新增削波与 `0` 单样本 $T_{ijh}$ 违例的前提下，相对无标签 `libFLAC -8 (block 4096)` 缩小立体声 16/24-bit 体积 **44.4%–79.1%**（22 首私有曲库 55 dB SNR 平均码率降低 **67.6%**，中位速度 **`44.9× RT`**）。**处理有损，请保留原件。**
+1.4.0 在立体声和差量化时保留中声道的半个 LSB 精度，并按最终编码帧核对字节预算。即使启用 GPU 粗筛，原生 CLI 也需要 AVX2、FMA3 和 BMI2。
 
-![FlatFLAC 1.3.0 GUI](docs/gui-zh.png)
+![FlatFLAC 1.4.0 GUI](docs/gui-zh.png)
 
-- **发行版下载（Win64 独立便携版 / Win64 纯 CLI / Linux `.deb` & `.tar.gz`）**：https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.3.0
+- **定位文件**　双击队列中的歌曲打开源文件夹，Windows 会选中对应文件。“打开输出”进入导出目录。
+- **查看体积**　列表逐首显示压缩前后的体积，任务结束后显示合计。悬停在体积上可查看精确字节数，悬停在码率上可查看核心流预算、余量及末步修正。
+- **选择加速器**　自动模式下设备框只读，切换到“显卡 GPU”后可选 Vulkan 或 OpenCL，再按名称选卡。并行曲目共享 CPU 总线程数。
+- **管理队列**　勾选用于批量移除，所有留在列表中的曲目都会处理。“恢复默认”将输出目录设回 `flatflac_output`。遇到同名文件时，弹窗列出自动编号后的名称供确认。
+
+- **发行版下载（Win64 独立便携版 / Win64 纯 CLI / Linux `.deb` & `.tar.gz`）**：https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0
 - **在线公开集 ABX 盲测（EBU SQAM，已同步 v1.3.0 样本）**：https://2080tismqz.github.io/FlatFLAC/
-- **CLI 与架构规格书（`v1.3`）**：[docs/CLI_SPEC_v1.3.md](docs/CLI_SPEC_v1.3.md) · **设计笔记与消融**：[docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
+- **CLI 与架构规格书（`v1.4`）**：[docs/CLI_SPEC_v1.4.md](docs/CLI_SPEC_v1.4.md) · **设计笔记与消融**：[docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
 
 ---
 
-## 快速上手与 CLI 契约
+## 快速上手
 
-从 [Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.3.0) 获取预编译发行版：
-- **Windows x64（独立便携全功能版）** · `flatflac-1.3.0-win64-standalone.zip`（约 21.9 MB）— 内置精简运行时，**无需预装 Python 或 Qt**；解压后双击 `FlatFLAC-GUI.exe`，命令行使用 `flatflac.exe`。
-- **Windows x64（纯命令行极简版）** · `flatflac-1.3.0-win64-cli.zip`（约 0.4 MB）— 仅含原生 C11 `flatflac.exe` + `libFLAC.dll`。
-- **Debian / Ubuntu（桌面全功能版）** · `sudo apt install ./flatflac-desktop_1.3.0-1_amd64.deb` — 安装 `/usr/bin/flatflac`、`/usr/bin/flatflac-gui`、应用图标与桌面快捷方式（`libvulkan1` 与 `ocl-icd-libopencl1` 仍在 `Suggests:`）。
-- **Debian / Ubuntu（无头服务器纯 CLI 版）** · `sudo apt install ./flatflac_1.3.0-1_amd64.deb` — 零 X11/Qt/Vulkan 强依赖。
-- **通用 Linux（x86_64，glibc 2.28+）** · `flatflac-1.3.0-linux-amd64.tar.gz` — 免编译便携包。
+按平台任选一个包。已发布的版本见 [GitHub Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0)。
+- **Windows x64（独立便携全功能版）** · `flatflac-1.4.0-win64-standalone.zip`（约 22.9 MiB）— 内置精简运行时，**无需预装 Python 或 Qt**；解压后双击 `FlatFLAC-GUI.exe`，命令行使用 `flatflac.exe`。
+- **Windows x64（纯命令行极简版）** · `flatflac-1.4.0-win64-cli.zip`（约 0.4 MB）— 仅含原生 C11 `flatflac.exe` + `libFLAC.dll`。
+- **Debian / Ubuntu（桌面全功能版）** · `sudo apt install ./flatflac-desktop_1.4.0-1_amd64.deb` — 安装 `/usr/bin/flatflac`、`/usr/bin/flatflac-gui`、应用图标与桌面快捷方式（`libvulkan1` 与 `ocl-icd-libopencl1` 仍在 `Suggests:`）。
+- **Debian / Ubuntu（无头服务器纯 CLI 版）** · `sudo apt install ./flatflac_1.4.0-1_amd64.deb` — 零 X11/Qt/Vulkan 强依赖。
+- **通用 Linux（x86_64，glibc 2.28+）** · `flatflac-1.4.0-linux-amd64.tar.gz` — 免编译便携包。
 
 ```sh
 # 单文件处理（默认多块长 DAG，自动搬运标签、ReplayGain、封面并重建 SEEKTABLE）
@@ -47,29 +52,32 @@ flatflac output.flac --analyze input.flac --json
 
 | 参数 | 含义与单位 | 范围 / 预设 | 回退与退出行为 |
 |---|---|---|---|
-| `--auto` / `--snr` | 整曲全频未加权 SNR 下限（dB） | `compact` (50 dB)、`balanced` (55 dB)、`quality` (60 dB) 或自定义 `> 10`；可配 `--max-bitrate` 零返工封顶 | 严格收敛至整曲目标 SNR；精确无损/静音上报 `is_lossless=true` |
+| `--auto` / `--snr` | 整曲未加权信噪比目标 | compact 50 / balanced 55 / quality 60 dB | 同时指定 `--max-bitrate` 时码率上限优先 |
 | `--bitrate` | 整曲平均音频码率上限（十进制 kbps） | `> 32`（与 `--snr`/`--auto` 互斥） | 无损在预算内优先无损；不可行退出 `3` |
-| `--compat` | 固定 2048 块兼容模式（别名 `--fixed-blocksize`） | `blocking_strategy=0`，`min_blocksize == max_blocksize == 2048` | 关闭变长块 DAG，兼容只支持固定块长的旧式解码器（速度 `45–95× RT`） |
+| `--compat` | 固定 2048 采样点 | `blocking_strategy=0` | 适用于不支持变长帧的旧设备及部分 Android 播放器 |
 | `--backend` | 计算后端（`--device <idx>`、`--list-devices`） | `auto`（默认）、`cpu`、`vulkan`、`opencl` | `auto` 短曲 `< 15 s` 走 CPU，长曲自动按 Vulkan → OpenCL → CPU 探测；运行时动态加载动态库 |
-| `--verify` / `--analyze` | 进程内 `libFLAC` CRC+MD5 解码 + 8 线程 AVX2 审计 | 核验 SNR、SegSNR、P10、P01、Worst512、削波与 $T_{ijh}$ 单样本硬界 | MD5/CRC 失败、新增削波或 $T_{ijh}$ 违例退出 `3` |
+| `--verify` / `--analyze` | 进程内 `libFLAC` CRC+MD5 解码 + 最多 最多 8 线程 AVX2 审计 | 核验 SNR、SegSNR、P10、P01、Worst512、削波与 $T_{ijh}$ 单样本硬界 | MD5/CRC 失败、新增削波或 $T_{ijh}$ 违例退出 `3` |
 | 批处理与脚本 | `-r`、`-j N`、`-w N`、`--skip-existing`、`--keep-smaller`、`--in-place`、`--no-metadata`、`--no-encoder-tag`、`--force`、`--dry-run`、`--json` | `stdout` 仅输出音频（`-o -`）或 JSON/NDJSON；日志走 `stderr` | 退出码：`0` 成功、`2` 参数/格式/防二次压缩拦截、`3` 编码或校验失败、`4` I/O 或信号中断、`5` 批量部分失败 |
+
+**码率口径**　上限覆盖 42 字节的文件标识、STREAMINFO 及其块头，再加所有音频帧。标签、封面和定位表另计。可用 `--json` 核对 `core_bytes` 和 `budget_bytes`。
+
+GUI 自定义 SNR 下限 30.79 dB 是估算值，实际可达值取决于信号。受限码率下，`repair_excess_bytes` 记录末步修正前超出的字节数。替换帧的收益只计算到补足当前缺口为止。`orig_bytes` 和 `out_bytes` 均计入元数据。
 
 **输入输出边界（Contract）：** 原生支持 44.1 / 48 / 96 kHz 的 16/24-bit 单声道/立体声 FLAC、WAV、AIFF（非支持格式退出 `2` 并打印可复制的 `ffmpeg` 管道转码命令；完整 FLAC 流末尾附带第三方 ID3v1/APEv2 尾部标签字节可安全兼容）。采用 `<name>.flac.flatflac.tmp` 原子替换、`SIGINT`/`SIGTERM` 自动清理残余文件；默认搬运元数据/封面并写 `ENCODER`/`ENCODER_ORIG`；自动拦截已处理的 FlatFLAC/lossyWAV 二次压缩（16-in-24 / 20-in-24 常量零填充无损盘不误报，需 `--force` 放行）。
 
 ---
 
-## 算法架构（v1.3.0 纯 C11 引擎）
+## 1.4.0 编码流程
 
-1. **多块长最短路 DAG（`256..4608`，严格 RFC 9639 Streamable Subset）**：在 `512` 样本子块网格上以动态规划联合搜索 `256 / 512 / 1024 / 1536 / 2048 / 3072 / 4096 / 4608` 最优块长与 L/R + 整数 D2 Mid-Side 格点移位（`2^s`，零心理声学噪声整形）；传入 `--compat` 时锁定固定 2048 块长（`blocking_strategy = 0`）。
-2. **多块长 Vulkan 1.1 / OpenCL 1.2 + 前后向松弛剪枝**：GPU 常驻 `DEVICE_LOCAL` 显存单次调度完成全部多相位 `(blocksize, k)` 的精确 64 位整数失真与 LPC-10 / FIXED-2 / FIXED-3 Rice 比特率估算（单卡吞吐 `~345× RT`，中位字节误差 `0.41%–0.65%`）；`< 2 ms` 前后向拉格朗日松弛剪枝剔除劣势边，CPU `libFLAC -8` 仅精测高竞争力候选。
-3. **联合窗函数精修 + $T_{ijh}$ 硬边界 AVX2+FMA3 LPC-CD**：对胜出路径执行多窗 `libFLAC -8` 精修与 LPC 残差域受限坐标下降，严格守住逐 512 子块单样本容差 $T_{ijh}$（`0` 违例）与 `0` 新增削波。
-4. **纯 C11 单二进制**：以 Clang/Zig `-O3 -mavx2 -mfma -mbmi2` 编译（Win64 约 `310 KB` / Linux ELF 约 `260 KB`），内嵌预编译 SPIR-V 与 OpenCL 源码，运行时动态加载 `libFLAC`、Vulkan 与 OpenCL。
+1. 整曲共享一个预算。用 `--backend cpu --equal-screen` 启用较宽的候选搜索，候选半径从默认 ±1 扩至 ±3。
+2. Vulkan 合并调度，OpenCL 分组归约 LPC 自相关项。两者负责粗筛，后续 AVX2 精修在线程内复用缓冲区。
+3. 奇数档位上即使左右之和为奇数，也保留精确中点。写出前用最终帧长核对预算。
 
-*（详见 [docs/CLI_SPEC_v1.3.md](docs/CLI_SPEC_v1.3.md) 与 [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)。）*
+*（详见 [docs/CLI_SPEC_v1.4.md](docs/CLI_SPEC_v1.4.md) 与 [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)。）*
 
 ---
 
-## 基准实测
+## 基准实测 · 以下为 v1.3.0 历史数据
 
 *以下全部为客观指标数据，暂不做听感透明结论。*
 
@@ -130,7 +138,7 @@ flatflac output.flac --analyze input.flac --json
 
 - **适用定位**：面向 400–600 kbps、要求标准 FLAC 生态兼容的便携/归档场景；若不需 FLAC 兼容且目标是 128–256 kbps 极小流媒体，请使用 Opus。
 - **依赖 FLAC 码流特性（不适配 ALAC）**：收益依赖 FLAC 原生逐子帧 `wasted_bits` 右移机制；标准 ALAC 缺少该字段，直接做 `2^s` 格点量化反而增大 ALAC 体积（见 [ALAC 码流边界与实测](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)）。
-- **指令集与采样率（`v1.3.0`）**：预编译 x86_64 发行版面向 `x86-64-v3`（AVX2+FMA3+BMI2），原生支持 44.1 / 48 / 96 kHz 单/双声道 16/24-bit WAV、FLAC、AIFF。
+- **指令集与采样率（`v1.4.0`）**：预编译 x86_64 发行版面向 `x86-64-v3`（AVX2+FMA3+BMI2），原生支持 44.1 / 48 / 96 kHz 单/双声道 16/24-bit WAV、FLAC、AIFF。
 
 ---
 
@@ -138,13 +146,17 @@ flatflac output.flac --analyze input.flac --json
 
 ```sh
 # Linux x86_64 原生源码编译（需 gcc/clang，运行时需 libflac12/14，无需 Vulkan/OpenCL SDK）
-sh src/native/build_linux.sh
+bash src/native/build_linux.sh
 
 # Windows x64 + Linux x86_64 交叉编译与一键打包（需 Python 3.12、ziglang、PyQt6、PyInstaller）
+# FLATFLAC_DLL = x64 libFLAC.dll 的完整路径
 python src/native/build_all.py
 
 # 原生 C11 CLI 回归测试
 python src/native/test_c_cli.py
+python src/native/test_gui_controls.py
+python src/native/test_gui_queue.py src/native/dist/win64-cli/flatflac.exe
+python src/native/test_limits.py src/native/dist/win64-cli/flatflac.exe cpu vulkan opencl
 ```
 
 源码基于 [Apache License 2.0](LICENSE) 开源；[docs/audio/](docs/audio/README.md) 下的 EBU Tech 3253 (SQAM) 第三方测试音频不在 Apache-2.0 授权范围内，仅作非商业评测与盲测演示（详见 [NOTICE](NOTICE)）。
