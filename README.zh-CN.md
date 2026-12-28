@@ -143,6 +143,8 @@ flatflac output.flac --analyze input.flac --json
 
 独立的 `--analyze` AVX2+FMA3 失真与边界审计在 202 秒 24-bit/48 kHz 曲目上核心计算仅 **9–15 ms**（连同 `libFLAC` CRC/MD5 解码全程约 0.3–0.4 秒）。
 
+> **性能说明：** CPU（AVX2）与 GPU（Vulkan/OpenCL）速度均受限于具体计算机硬件性能、内存带宽与当前负载，上述数据仅供参考。
+
 ---
 
 ## 在线社区 ABX 试听

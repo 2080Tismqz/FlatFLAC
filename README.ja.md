@@ -143,6 +143,8 @@ flatflac output.flac --analyze input.flac --json
 
 単体 `--analyze` の AVX2+FMA3 監査は 202 秒の 24-bit/48 kHz 曲で **9–15 ms**（`libFLAC` CRC/MD5 デコード込みで約 0.3–0.4 秒）です。
 
+> **速度に関する注記：** CPU（AVX2）および GPU（Vulkan/OpenCL）の処理速度は使用する PC の性能・メモリ帯域・システム負荷に依存するため、参考値としてご覧ください。
+
 ---
 
 ## 公開 ABX 試聴デモ

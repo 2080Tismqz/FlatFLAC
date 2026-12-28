@@ -143,6 +143,8 @@ Evaluated on 100% public audio — **18 excerpts** (12 EBU SQAM 16b/44.1k + 2 Op
 
 Standalone `--analyze` AVX2+FMA3 distortion/bound scoring takes **9–15 ms** on a 202 s 24-bit/48 kHz track (~0.3–0.4 s including `libFLAC` CRC/MD5 decode).
 
+> **Hardware note:** CPU (AVX2) and GPU (Vulkan/OpenCL) speeds depend on your machine's hardware, memory bandwidth, and system load, and are for reference only.
+
 ---
 
 ## Open ABX Listening Demo
