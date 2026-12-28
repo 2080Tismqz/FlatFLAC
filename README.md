@@ -2,161 +2,179 @@
   <img src="docs/assets/icon.png" alt="FlatFLAC" width="52" align="left" style="margin-right: 14px;" />
   <strong>FlatFLAC</strong><br/>
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a><br/>
-  <a href="https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0"><strong>v1.4.0 Native C11 CLI + Standalone GUI</strong></a> · Windows x64 / Linux x86_64 · <a href="cli/GUI.md">GUI.md</a>
+  <a href="https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0"><strong>v1.4.0 Native C11 CLI + Standalone GUI</strong></a> · Windows x64 / Linux x86_64
 </p>
 
 <br clear="left"/>
 
-FlatFLAC makes smaller listening copies by quantizing PCM before standard FLAC encoding. Ordinary FLAC players decode the result. **The processing is lossy. Keep the originals.**
+**FlatFLAC** is a lossy PCM preprocessor that produces smaller **100% standard FLAC (RFC 9639)** files playable on any existing FLAC decoder — typically **400–600 kbps** (~50–70% smaller than lossless FLAC), with deterministic per-sample error bounds, zero psychoacoustic shaping, and native C11 speed (**AVX2 / Vulkan / OpenCL**).
 
-Version 1.4.0 preserves half-LSB precision in the stereo midpoint and checks the size of the final encoded frames. The native CLI requires AVX2, FMA3 and BMI2 even with GPU screening.
+> **Lossy processing — always keep your original lossless masters.**
+
+[Releases (v1.4.0)](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0) · [Open ABX Demo](https://2080tismqz.github.io/FlatFLAC/) · [GUI Guide](cli/GUI.md) · [CLI Spec](docs/CLI_SPEC_v1.4.md) · [Design Notes](docs/DESIGN_NOTES.md) · [Changelog](CHANGELOG.md)
+
+---
+
+## Install
+
+Download from [GitHub Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0):
+
+| Platform | Package | Size | Notes |
+|---|---|---:|---|
+| Windows x64 (GUI + CLI) | `flatflac-1.4.0-win64-standalone.zip` | 22.9 MiB | Self-contained (`FlatFLAC-GUI.exe` + `flatflac.exe`), no Python/Qt needed |
+| Windows x64 (CLI only) | `flatflac-1.4.0-win64-cli.zip` | 0.4 MiB | Native `flatflac.exe` + `libFLAC.dll` |
+| Debian / Ubuntu (GUI + CLI) | `flatflac-desktop_1.4.0-1_amd64.deb` | 0.15 MiB | `sudo apt install ./flatflac-desktop_1.4.0-1_amd64.deb` |
+| Debian / Ubuntu (CLI only) | `flatflac_1.4.0-1_amd64.deb` | 0.12 MiB | Headless server build; zero X11/Qt/Vulkan hard dependencies |
+| Generic Linux (x86_64) | `flatflac-1.4.0-linux-amd64.tar.gz` | 0.15 MiB | Portable binary (glibc 2.28+, system `libFLAC`) |
+
+**Requirements:** `x86-64-v3` CPU (AVX2 + FMA3 + BMI2). GPU acceleration dynamically loads Vulkan 1.1 or OpenCL 1.2 at runtime — no GPU SDK required.
+
+---
+
+## Desktop GUI
 
 ![FlatFLAC 1.4.0 GUI](docs/gui.png)
 
-- **Find a track.** Double-click a queue row to open its source folder. Windows selects the source file. **Open output** takes you to the export folder.
-- **Check file sizes.** Each completed row and the batch total show the size before and after encoding. Hover over a size for exact bytes or a bitrate for the core budget and any final adjustment.
-- **Choose hardware.** Auto displays the default device and disables manual selection. Select GPU, then Vulkan or OpenCL, to choose a device by name. Parallel tracks share the CPU worker budget.
-- **Manage the queue.** Check rows to remove them from the list. Every remaining row will run. Reset restores `flatflac_output`. Review numbered filenames in one dialog before encoding.
-
-- **Releases (Win64 Standalone ZIP / Win64 CLI ZIP / Linux `.deb` & `.tar.gz`)**: https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0
-- **Live Open ABX Test (EBU SQAM, updated to v1.3.0)**: https://2080tismqz.github.io/FlatFLAC/
-- **CLI & Architecture Spec (`v1.4`)**: [docs/CLI_SPEC_v1.4.md](docs/CLI_SPEC_v1.4.md) · **Design Notes & Ablations**: [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
+- **Queue & size diff:** Drag-and-drop files or folders to see per-track and total before/after sizes. Hover over sizes for exact bytes, or over bitrates for the core budget and headroom.
+- **Safe exports:** Defaults to `flatflac_output` with numbered collision preview before starting. Double-click any row to reveal its source file; click **Open Output** to jump to the destination.
+- **Presets & hardware:** One-click quality modes (`50 / 55 / 60 dB`, custom SNR, or bitrate cap), **Compat (2048)** toggle for older players, and `Auto / CPU / GPU (Vulkan / OpenCL)` device selection by name.
+- **Built-in Analyze tab:** Drop an encoded file and its lossless reference to run fast in-process decode, distortion, clipping, and error-bound verification.
 
 ---
 
-## Quick start
-
-Choose one package for your platform. Published builds appear on [GitHub Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0).
-- **Windows x64 (Standalone GUI + CLI)** · `flatflac-1.4.0-win64-standalone.zip` (~22.9 MiB) — Self-contained (zero Python or Qt installation required). Extract and open `FlatFLAC-GUI.exe`, or run `flatflac.exe`.
-- **Windows x64 (CLI only)** · `flatflac-1.4.0-win64-cli.zip` (~0.4 MB) — Native C11 `flatflac.exe` + `libFLAC.dll`.
-- **Debian / Ubuntu (Desktop GUI + CLI)** · `sudo apt install ./flatflac-desktop_1.4.0-1_amd64.deb` — Installs `/usr/bin/flatflac`, `/usr/bin/flatflac-gui`, app icon, and desktop entry (`libvulkan1` and `ocl-icd-libopencl1` remain optional in `Suggests:`).
-- **Debian / Ubuntu (Headless CLI only)** · `sudo apt install ./flatflac_1.4.0-1_amd64.deb` — Zero X11/Qt/Vulkan dependencies.
-- **Generic Linux (x86_64, glibc 2.28+)** · `flatflac-1.4.0-linux-amd64.tar.gz` — Portable binary + `flatflac-gui` launcher.
+## CLI Quick Start
 
 ```sh
-# Single file (default: variable-blocksize Track A, preserves tags/cover/SEEKTABLE)
+# 1. Single file (default: 55 dB balanced, copies tags/cover/SEEKTABLE, verifies MD5 + bounds)
 flatflac input.flac -o output.flac --auto balanced --verify
 
-# Legacy hardware player compatibility mode (strict fixed 2048 blocksize, blocking_strategy=0)
+# 2. Compatibility mode (strict fixed 2048-sample frames for older car stereos / DAPs / Android)
 flatflac input.flac -o output.flac --auto balanced --compat --verify
 
-# Directory batch with GPU acceleration & safety switches
-flatflac music_in/ -o music_out/ --recursive -j 4 --auto balanced --skip-existing --keep-smaller
+# 3. Recursive folder batch with 4 concurrent jobs and safety guards
+flatflac music_in/ -o music_out/ -r -j 4 --auto balanced --skip-existing --keep-smaller
 
-# Pipe from FFmpeg (stdin buffered for whole-track global RDO)
+# 4. Pipe from FFmpeg (buffers full track in memory/temp for whole-track allocation)
 ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --max-bitrate 520 -o out.flac
 
-# Standalone multi-threaded AVX2+FMA3 distortion & compliance audit (~9–15 ms compute)
+# 5. Standalone distortion & compliance audit (~9–15 ms AVX2 compute)
 flatflac output.flac --analyze input.flac --json
 ```
 
-| Flag | Meaning & Unit | Range / Presets | Fallback & Exit Behavior |
-|---|---|---|---|
-| `--auto` / `--snr` | Whole-track unweighted SNR target | compact 50 / balanced 55 / quality 60 dB | With `--max-bitrate`, the cap takes priority |
-| `--bitrate` | Whole-file average audio ceiling in decimal kbps | `> 32` (mutually exclusive with `--snr`/`--auto`) | Prefers lossless if within budget; exits `3` if infeasible |
-| `--compat` | Fixed 2048 samples | `blocking_strategy=0` | For older devices and Android players without variable-block support |
-| `--backend` | Compute backend (`--device <idx>`, `--list-devices`) | `auto` (default), `cpu`, `vulkan`, `opencl` | `auto` uses CPU for clips `< 15 s` and tries Vulkan → OpenCL → CPU for longer tracks; GPU libraries are loaded dynamically at runtime |
-| `--verify` / `--analyze` | In-process `libFLAC` CRC+MD5 decode + up to 8 threads for AVX2 audit | Checks SNR, SegSNR, P10, P01, Worst512, clips, and $T_{ijh}$ hard bounds | Exits `3` on MD5/CRC error, new clip, or $T_{ijh}$ violation |
-| Batch & Scripting | `-r`, `-j N`, `-w N`, `--skip-existing`, `--keep-smaller`, `--in-place`, `--no-metadata`, `--no-encoder-tag`, `--force`, `--dry-run`, `--json` | `stdout` emits only audio (`-o -`) or JSON/NDJSON; logs go to `stderr` | Exit codes: `0` ok, `2` bad args/format/recompression guard, `3` encode/verify fail, `4` I/O or signal, `5` partial batch |
+### Core Options
 
-**Byte budget.** The cap covers 42 bytes for the FLAC marker and STREAMINFO plus all frames. Tags, artwork and the seek table can increase the file size. Check `core_bytes` and `budget_bytes` with `--json`.
+| Flag | Default | What it does |
+|---|---|---|
+| `--auto <preset>` | `balanced` | Target whole-track SNR: `compact` (50 dB), `balanced` (55 dB), `quality` (60 dB) |
+| `--snr <dB>` | — | Custom whole-track SNR floor (10–130 dB; actual SNR may be slightly higher) |
+| `--bitrate <kbps>` | — | Core audio bitrate ceiling in decimal kbps (`> 32`; mutually exclusive with `--auto`/`--snr`) |
+| `--max-bitrate <kbps>` | — | Bitrate cap paired with `--auto` or `--snr` (cap takes priority) |
+| `--compat` | off | Fixed 2048-sample frames (`blocking_strategy=0`) for players that reject variable blocks |
+| `--backend <mode>` | `auto` | `auto`, `cpu`, `vulkan`, or `opencl` (`auto` runs CPU for clips `< 15 s`, then tries Vulkan → OpenCL → CPU) |
+| `--device <idx>` / `--list-devices` | `0` | Select GPU device index or print detected CPU/GPU hardware as JSON |
+| `-r`, `-j <N>`, `-w <N>` | `1`, up to `8` | Recursive folder mode, concurrent file jobs, and total shared CPU worker budget |
+| `--verify` / `--analyze <ref>` | off | In-process `libFLAC` CRC+MD5 decode + multi-threaded AVX2 distortion/clip/bound check |
+| `--skip-existing`, `--keep-smaller`, `--in-place`, `--force`, `--dry-run` | off | Batch safety switches (`--keep-smaller` keeps original FLAC byte-exact if encode isn't smaller) |
+| `--no-metadata`, `--no-encoder-tag`, `--json`, `-q` | off | Metadata stripping, machine-readable JSON/NDJSON on `stdout` (logs go to `stderr`) |
 
-The GUI uses 30.79 dB as an estimated minimum custom SNR. Actual SNR depends on the signal. For a capped run, `repair_excess_bytes` reports the excess before the final correction. The encoder credits a frame swap only for bytes needed to close that deficit. `orig_bytes` and `out_bytes` include metadata.
+### I/O & Safety Guarantees
 
-**I/O Contract:** Natively supports 16/24-bit mono/stereo FLAC, WAV, and AIFF at 44.1 / 48 / 96 kHz (unsupported formats exit `2` with a ready-to-copy `ffmpeg` pipe command; benign trailing ID3v1/APEv2 bytes after complete FLAC streams are handled gracefully). Writes atomically via `<name>.flac.flatflac.tmp`, cleans temp files on `SIGINT`/`SIGTERM`, copies FLAC metadata/cover art while writing `ENCODER` / `ENCODER_ORIG`, and blocks accidental recompression of prior FlatFLAC/lossyWAV files (matching `ENCODER` tag or frame-varying `wasted_bits > 0`; constant-padded 16-in-24/20-in-24 lossless masters are never flagged) unless `--force` is passed.
+- **Supported inputs:** 16/24-bit mono/stereo FLAC, WAV, and AIFF at 44.1 / 48 / 96 kHz (unsupported formats exit `2` with a ready-to-copy `ffmpeg` pipe command; benign trailing ID3v1/APEv2 tags on FLAC inputs are ignored safely).
+- **Atomic writes & metadata:** Writes to `<name>.flac.flatflac.tmp` and renames atomically (cleans up on `SIGINT`/`SIGTERM`). Copies tags, ReplayGain, cover art, cuesheets, and rebuilds `SEEKTABLE` while recording `ENCODER` / `ENCODER_ORIG`.
+- **Recompression guard:** Refuses to re-encode prior FlatFLAC or lossyWAV files unless `--force` is passed (zero-padded 16-in-24 / 20-in-24 lossless masters are never falsely blocked).
+- **Byte budget scope:** `--bitrate` and `--max-bitrate` strictly cap the 42-byte FLAC header plus all audio frames (`core_bytes` vs. `budget_bytes` in `--json`); metadata, cover art, and `SEEKTABLE` are added separately.
+- **Exit codes:** `0` ok · `2` bad args / unsupported input / recompression guard · `3` encode or verify failure · `4` I/O or signal interrupt · `5` partial batch failure.
 
 ---
 
-## Encoding in 1.4.0
+## How It Works
 
-1. The encoder allocates a single budget across the track. Use `--backend cpu --equal-screen` for the wider research search (±3 indices instead of the default ±1).
-2. Vulkan batches dispatches and OpenCL groups LPC lag reductions. Both accelerate screening. AVX2 workers reuse scratch buffers for refinement.
-3. For odd lattice indices the midpoint stays exact even when L+R is odd. The encoder checks the final frame lengths against the cap before writing.
+1. **Whole-track bit allocation:** Buffers the track and distributes bits globally using power-weighted distortion, keeping quiet passages clean while enforcing a deterministic per-sample error bound with zero new clipping.
+2. **Checkerboard stereo quantization:** Rounds stereo pairs in sum/difference space so FLAC's Mid/Side mode and per-subframe `wasted_bits` trailing-zero stripping align cleanly instead of clashing on shared parity bits.
+3. **Standard FLAC framing & refinement:** Searches RFC 9639 Streamable Subset block sizes (512–4608 samples, or fixed 2048 with `--compat`), applies multi-window selection and bounded residual refinement, and checks final encoded frame sizes against the budget before writing.
+4. **Hybrid CPU/GPU screening:** On tracks `>= 15 s`, embedded Vulkan 1.1 or OpenCL 1.2 kernels accelerate candidate screening; final packet sizing, refinement, and MD5 verification always run on CPU `libFLAC`. Use `--backend cpu --equal-screen` for wider `±3` reproducible research runs.
 
-*(See [docs/CLI_SPEC_v1.4.md](docs/CLI_SPEC_v1.4.md) and [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md) for full ablations, FSLAC comparisons, ALAC structural limits, and discontinued neural iterations.)*
+For full algorithmic details, ablations, and JSON fields, see [docs/CLI_SPEC_v1.4.md](docs/CLI_SPEC_v1.4.md) and [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md).
 
 ---
 
-## Benchmarks · v1.3.0 historical results
+## Benchmarks
 
-*All numbers below are objective metrics; no listening-test claim is made yet.*
+*All results below are objective metrics (`0` core-budget overruns, `0` new clips, `0` bound violations, 100% `flac -t` pass); no formal listening-test claim is made.*
 
-### 1. Unseen 6-Track Locked Masters vs. WavPack Hybrid, lossyWAV & FlatFLAC v1.1/v1.2
-Evaluated on 6 locked stereo masters (4×24-bit + 2×16-bit, 44.1/48 kHz; common-overlap PCHIP BD-Rate with zero extrapolation; negative = FlatFLAC v1.3.0 uses less bitrate; [CSV](benchmarks/bd_summary_v130.csv)):
+### 1. v1.4.0 Public Benchmarks (18 Excerpts + 10 Full-Length Tracks)
 
-| Baseline (v1.3.0 vs. Rival) | 0–20 kHz In-band | Full SNR | SegSNR | P10 | P01 | HF LSD (4–20 kHz) |
-|---|---:|---:|---:|---:|---:|---:|
-| **24-bit vs. WavPack Hybrid** (`-h -x --use-dns`) | **−17.74%** | **−17.13%** | **−4.65%** | **−19.12%** | **−18.64%** | +16.97% |
-| **16-bit vs. WavPack Hybrid** (`-h -x --use-dns`) | **−16.43%** | **−15.92%** | **−3.74%** | **−17.41%** | **−20.20%** | +15.73% |
-| **24-bit vs. lossyWAV + FLAC -8** | **−31.11%** | **−30.27%** | **−17.23%** | **−32.85%** | **−34.26%** | +3.58% |
-| **16-bit vs. lossyWAV + FLAC -8** | **−30.64%** | **−30.09%** | **−6.90%** | **−32.75%** | **−33.37%** | +5.55% |
-| **24-bit vs. FlatFLAC v1.1/v1.2** (`fixed 2048`) | **−1.02%** *(4/4)* | **−1.14%** *(4/4)* | **−1.08%** *(4/4)* | **−1.18%** *(4/4)* | **−1.30%** *(4/4)* | **−1.31%** *(4/4)* |
-| **16-bit vs. FlatFLAC v1.1/v1.2** (`fixed 2048`) | **−0.79%** *(2/2)* | **−0.83%** *(2/2)* | **−0.77%** *(2/2)* | **−0.75%** *(2/2)* | **−0.90%** *(2/2)* | **−1.20%** *(2/2)* |
+Evaluated on 100% public audio — **18 excerpts** (12 EBU SQAM 16b/44.1k + 2 Open Goldberg 24b/96k + 4 Live Music Archive 24b/96k) and **10 full-length tracks** (40.2 min: 5 uncompressed 16b/44.1k **MUSDB18-HQ** songs + 5 **Live 24/96** concert tracks) against single-pass **WavPack Hybrid** (`-h -x`) and **lossyWAV + FLAC -8**, both unshaped (`-s0`, `-s o`) and shaped. Values are track-mean common-overlap BD-Rate (negative = FlatFLAC uses less bitrate; `[n]` marks partial overlap; [external CSV](benchmarks/public_external_v140.csv), [internal CSV](benchmarks/public_internal_v140.csv)):
 
-- **Compatibility Mode (`--compat`, fixed 2048)**: Still outperforms FlatFLAC v1.1/v1.2 (`−0.16%` to `−0.45%` BD-Rate across In-band / SNR / SegSNR / P10 / HF LSD) and achieves **−16.98% / −15.86%** In-band BD-Rate vs. WavPack Hybrid at **`75–94× RT`**.
-- **Why HF LSD is higher vs. WavPack (`+15.73%` / `+16.97%`)**: **Not** high-frequency roll-off or low-pass filtering. HF LSD is a log-ratio error metric (lower is better) that weights near-silent troughs similarly to loud bins; **96.69%** of the net gap vs. WavPack originates in **12–20 kHz bins below −80 dB**, where flat quantization noise raises the log ratio (on the public 24-bit/96 kHz panel, HF LSD reverses to **−7.29%** vs. WavPack; [decomposition plot](docs/assets/joint.png)). For a direct ear check, see the [Open ABX Test](https://2080tismqz.github.io/FlatFLAC/).
-
-<p align="center">
-  <img src="docs/assets/rd_ib.png" alt="Unseen 6-track 0-20 kHz SNR vs actual file bitrate (v1.3.0 vs v1.1/v1.2, WavPack, lossyWAV)" width="92%" />
-</p>
-
-<p align="center">
-  <img src="docs/assets/v130_upgrade.png" alt="FlatFLAC v1.3.0 compression gain over v1.1/v1.2 and throughput evolution" width="92%" />
-</p>
-
-### 2. Whole-Track vs. Local Chunk Allocation
-On a 24-bit/48 kHz vocal track at 440 kbps, **FlatFLAC v1.3.0** reaches **53.67 dB** full-band SNR (**+1.08 dB** over `v1.1` whole-track at `52.59 dB`, **+9.91 dB** over 5.46 s chunk-budgeted allocation at `43.76 dB`, and **+10.40 dB** over the chunk-fixed baseline at `43.27 dB`):
+| Corpus | Baseline | Weighted | 0–20 kHz IB | Weak P10 | 4–20 kHz LSD |
+|---|---|---:|---:|---:|---:|
+| **18 excerpts** *(n=17)* | WavPack, unshaped (`-s0`) | **−13.00%** | **−7.67%** | **−15.84%** | **−0.25%** |
+| **18 excerpts** *(n=17)* | WavPack, shaped (`--use-dns`) | **−17.17%** | **−15.06%** | **−19.66%** | +1.74% |
+| **18 excerpts** *(n=17)* | lossyWAV, unshaped (`-s o`) | **−18.41%** | **−15.04%** | **−21.43%** | **−6.18%** |
+| **18 excerpts** *(n=17)* | lossyWAV, shaped | **−25.77%** | **−25.38%** | **−28.19%** | +1.19% |
+| **5 MUSDB18-HQ** *(16b/44.1k)* | WavPack, unshaped (`-s0`) | **−7.29%** | **−5.56%** | **−10.47%** | +4.49% |
+| **5 MUSDB18-HQ** *(16b/44.1k)* | WavPack, shaped (`--use-dns`) | **−10.95%** | **−10.27%** | **−13.77%** | +12.42% |
+| **5 MUSDB18-HQ** *(16b/44.1k)* | lossyWAV, unshaped (`-s o`) | **−21.28%** | **−20.92%** | **−26.18%** | **−7.45%** |
+| **5 MUSDB18-HQ** *(16b/44.1k)* | lossyWAV, shaped | **−27.74%** | **−28.28%** | **−31.92%** | **−0.89%** |
+| **5 Live 24/96** | WavPack, unshaped (`-s0`) | **−7.67%** | +0.68% | **−12.65%** | +1.45% |
+| **5 Live 24/96** | WavPack, shaped (`--use-dns`) | **−13.72%** | +4.05% | **−18.36%** | **−0.25%** |
+| **5 Live 24/96** | lossyWAV, unshaped (`-s o`) | **−22.69%** `[4]` | **−8.59%** `[4]` | **−22.84%** `[2]` | **−7.31%** `[5]` |
+| **5 Live 24/96** | lossyWAV, shaped | **−28.82%** `[2]` | **−21.55%** `[4]` | **−26.97%** `[1]` | +9.42% `[5]` |
 
 <p align="center">
-  <img src="docs/assets/allocation.png" alt="Whole-track v1.3.0 vs v1.1 vs chunk-budgeted rate and SNR profile" width="88%" />
+  <img src="docs/assets/benchmarks_v140.png" alt="FlatFLAC v1.4.0 MUSDB18-HQ rate-distortion and local SNR profile" width="96%" />
 </p>
 
-### 3. Throughput & Private-Library Summary (`--snr 55`, Native C11 CPU vs. Quadro P2000 GPU)
-Across 4 full-length tracks (23 min total, 16/24-bit, `0` clips, `0` $T_{ijh}$ violations, 100% `flac -t` pass; [CSV](benchmarks/throughput4_v130.csv)):
+- **Trade-offs to expect:** On live 24-bit/96 kHz recordings with long quiet hall ambience and spoken banter, whole-track power weighting protects quiet passages (`−12.65%` to `−18.36%` P10) at a small unweighted whole-track IB cost (`+0.68%` / `+4.05%` vs. WavPack). Higher 4–20 kHz LSD vs. shaped WavPack (`+12.42%` on MUSDB18-HQ) is **not** treble roll-off — on the 12 SQAM clips at 60% budget, **99.4%** of the net LSD gap comes from quiet bins below `−80 dBFS` where flat quantization noise raises the log ratio.
+- **Component gains (`v1.4.0` vs. fixed-2048 square grid):** Adding checkerboard stereo quantization alone saves **−0.86%** weighted bitrate on both the 18 excerpts (`18/18`) and 10 full-length tracks (`10/10`) — and vanishes (`+0.09%` / `+0.00%`) if side modes are disabled. Full `--compat` saves **−1.59%** / **−0.93%**, and full variable-block saves **−3.11%** / **−1.67%**.
+- **v1.4.0 CPU throughput** (10 full-length public tracks, 6-core Xeon E-2176M): median **23.7× RT** (default `±1` variable-block), **44.0× RT** (`--compat` fixed-2048), and **10.4× RT** (`--equal-screen`).
 
-| Track (`--snr 55`, Private Audio Excluded) | Spec | Untagged `FLAC -8` (`4096`) | v1.1.1 Vulkan (`kbps`) | **v1.3.0 C11 CPU** (`kbps`) | **v1.3.0 Vulkan** (`kbps`) | **v1.3.0 Compat-VK** (`fixed 2048`) |
-|---|---|---:|---:|---:|---:|---:|
-| Beethoven *Pathétique* Mvt. 1 | 16b / 44.1k | 461.1k | 56.0× (`266.2k`) | 33.3× (`256.4k`) | **39.8× (`256.3k`)** | **45.1× (`261.0k`)** |
-| RADWIMPS — 正解 (18FES ver.) | 16b / 44.1k | 821.1k | 52.2× (`401.3k`) | 52.4× (`396.5k`) | **54.4× (`396.5k`)** | **95.4× (`400.0k`)** |
-| tayori — 方舟 | 24b / 48k | 1,799.2k | 43.9× (`511.1k`) | 41.4× (`506.6k`) | **47.7× (`506.2k`)** | **77.4× (`510.8k`)** |
-| 古川本舗 & 25時 — 君の夜をくれ | 16b / 44.1k | 881.4k | 54.7× (`439.0k`) | 48.2× (`436.1k`) | **47.1× (`435.8k`)** | **91.1× (`438.4k`)** |
+### 2. Typical `--snr 55` Library Savings & GPU Throughput *(archived v1.3.0)*
 
-- **Multi-Threaded AVX2+FMA3 Audit (`--analyze` / `--verify`)**: Full-track distortion + clip + $T_{ijh}$ scoring takes **9–15 ms** (`>13,000× RT`) on a 202 s 24-bit/48 kHz track (~0.3–0.4 s including in-process `libFLAC` CRC/MD5 decoding).
-- **22-Track Private Library (`--auto balanced`, 55 dB SNR)**: Mean **454.2 kbps** vs. **1,403.6 kbps** untagged `libFLAC -8 (block 4096)` = **−67.6%** (range **44.4%–79.1%**; `22/22` smaller than v1.1, `22/22` `flac -t` pass, `0` new clips, `0` $T_{ijh}$ violations; median **`44.9× RT`** at 55 dB and **`47.1× RT`** at 440 kbps; no private audio in repo): [benchmarks/private_benchmark.csv](benchmarks/private_benchmark.csv).
-- At 55 dB, the 22-track equal-weight mean of individual reductions is **65.09%** vs. `FLAC -8 (block 4096)` and **65.15%** vs. `FLAC -8 (block 2048)` (67.6% is the ratio of mean bitrates): [benchmarks/block_size.csv](benchmarks/block_size.csv).
+- **22-track library (`--auto balanced`, 55 dB):** Mean bitrate drops from **1,403.6 kbps** (`libFLAC -8`, block 4096) to **454.2 kbps** (**−67.6%** aggregate; **65.1%** per-track mean, range **44.4%–79.1%**), median **44.9× RT** ([CSV](benchmarks/private_benchmark.csv), [block-size check](benchmarks/block_size.csv)).
+- **4 full-length tracks (`--snr 55`, C11 CPU vs. Quadro P2000 Vulkan; [CSV](benchmarks/throughput4_v130.csv)):**
+
+| Track | Format | Lossless `FLAC -8` | CPU (`kbps`) | Vulkan (`kbps`) | `--compat` Vulkan (`kbps`) |
+|---|---|---:|---:|---:|---:|
+| Beethoven *Pathétique* Mvt. 1 | 16b / 44.1k | 461.1k | 33.3× (`256.4k`) | **39.8× (`256.3k`)** | **45.1× (`261.0k`)** |
+| RADWIMPS — 正解 (18FES ver.) | 16b / 44.1k | 821.1k | 52.4× (`396.5k`) | **54.4× (`396.5k`)** | **95.4× (`400.0k`)** |
+| tayori — 方舟 | 24b / 48k | 1,799.2k | 41.4× (`506.6k`) | **47.7× (`506.2k`)** | **77.4× (`510.8k`)** |
+| 古川本舗 & 25時 — 君の夜をくれ | 16b / 44.1k | 881.4k | 48.2× (`436.1k`) | **47.1× (`435.8k`)** | **91.1× (`438.4k`)** |
+
+Standalone `--analyze` AVX2+FMA3 distortion/bound scoring takes **9–15 ms** on a 202 s 24-bit/48 kHz track (~0.3–0.4 s including `libFLAC` CRC/MD5 decode).
 
 ---
 
 ## Open ABX Listening Demo
 
-Open community listening & blind-test demonstration on 6 public **EBU SQAM** clips encoded with **FlatFLAC v1.3.0** (`--auto balanced`, native Web Audio FLAC decoding, click-free A/B/X switching; current community sample size does not constitute a formal statistical conclusion): **https://2080tismqz.github.io/FlatFLAC/**  
-Records discrimination (`X = A/B`, binomial *p*-value) and preference separately; submitting opens a pre-filled GitHub Issue automatically validated and aggregated by GitHub Actions.
+Try an open community blind-test demo on 6 public **EBU SQAM** clips (Web Audio native FLAC playback, click-free A/B/X switching; community sample size is not a formal statistical study): **https://2080tismqz.github.io/FlatFLAC/**
 
 ---
 
 ## Limitations
 
-- **Scope**: Built for 400–600 kbps archival/portable audio inside standard FLAC; not a replacement for Opus at 128–256 kbps where FLAC playback compatibility is unnecessary.
-- **FLAC-specific (no ALAC port)**: Relies on FLAC's native per-subframe `wasted_bits` bit-shift; standard ALAC lacks this field, so `2^s` lattice quantization increases ALAC file size ([ALAC empirical analysis](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)).
-- **CPU ISA & Sample Rates (`v1.4.0`)**: Prebuilt x86_64 binaries target `x86-64-v3` (AVX2+FMA3+BMI2, Intel Haswell 2013+ / AMD Excavator/Zen 2015+) and natively support 44.1 / 48 / 96 kHz mono/stereo 16/24-bit WAV, FLAC, and AIFF.
+- **When to use Opus instead:** FlatFLAC targets 400–600 kbps where standard FLAC decoder compatibility matters. For 128–256 kbps streaming without FLAC constraints, use Opus.
+- **FLAC-specific (no ALAC port):** Relies on FLAC's native `wasted_bits` shift; standard ALAC lacks this mechanism, so power-of-two quantization actually enlarges ALAC files ([analysis](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)).
+- **Hardware & format scope:** Prebuilt x86_64 binaries require AVX2+FMA3+BMI2 (`x86-64-v3`) and natively accept 16/24-bit mono/stereo PCM at 44.1 / 48 / 96 kHz.
 
 ---
 
-## Build from Source & License
+## Build & Test
 
 ```sh
-# Linux x86_64 native build (requires gcc or clang and libflac12/14 at runtime; no Vulkan/OpenCL SDK)
+# Linux x86_64 native build (requires gcc/clang and runtime libflac; no Vulkan/OpenCL SDK)
 bash src/native/build_linux.sh
 
-# Windows x64 + Linux x86_64 cross-build & packaging (requires Python 3.12, ziglang, PyQt6, PyInstaller)
-# FLATFLAC_DLL = path to x64 libFLAC.dll
+# Windows x64 + Linux x86_64 packaging (Python 3.12, ziglang, PyQt6, PyInstaller; set FLATFLAC_DLL)
 python src/native/build_all.py
 
-# Native C11 CLI verification suite
+# Regression tests
 python src/native/test_c_cli.py
 python src/native/test_gui_controls.py
 python src/native/test_gui_queue.py src/native/dist/win64-cli/flatflac.exe
 python src/native/test_limits.py src/native/dist/win64-cli/flatflac.exe cpu vulkan opencl
 ```
 
-Source code is licensed under the [Apache License 2.0](LICENSE). Third-party EBU Tech 3253 (SQAM) test clips under [docs/audio/](docs/audio/README.md) are excluded from the Apache-2.0 license and included solely for non-commercial codec evaluation and ABX demonstration (see [NOTICE](NOTICE)).
+## License
+
+Code is licensed under the [Apache License 2.0](LICENSE). Third-party EBU Tech 3253 (SQAM) clips in [docs/audio/](docs/audio/README.md) are excluded from Apache-2.0 and included solely for non-commercial evaluation and ABX demonstration (see [NOTICE](NOTICE)).
