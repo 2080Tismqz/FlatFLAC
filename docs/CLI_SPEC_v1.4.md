@@ -1,5 +1,7 @@
 # FlatFLAC 1.4.0 native CLI
 
+**English** | [简体中文](CLI_SPEC_v1.4.zh-CN.md)
+
 The encoder makes lossy listening copies in standard FLAC. The input is buffered for whole-track allocation. Use a different output path and keep the master.
 
 ## Quality and rate

@@ -1,5 +1,7 @@
 # FlatFLAC 1.4.0 GUI
 
+**English** | [简体中文](GUI.zh-CN.md)
+
 FlatFLAC 1.4.0 pairs a minimalist dark-obsidian cross-platform GUI (`flatflac_gui.py`) with the zero-Python native C11 `flatflac` engine. **Processing is lossy. Keep your originals.**
 
 ## Installation
@@ -30,4 +32,4 @@ Skip existing and Force are mutually exclusive. Force permits overwriting the ou
 
 ---
 
-**中文说明**　双击队列项打开源文件夹。压缩前后体积包含元数据，悬停可查看精确字节数。自动模式锁定设备选择，切换至显卡模式可手动选卡。Windows 用户直接解压 `flatflac-1.4.0-win64-standalone.zip` 并双击 `FlatFLAC-GUI.exe`（已内置全部运行环境，无需预装 Python/Qt）；Debian/Ubuntu 用户运行 `sudo apt install ./flatflac-desktop_1.4.0-1_amd64.deb` 后从应用菜单启动。支持多文件/文件夹拖拽、主控条一键切换 **CPU / 显卡 (Vulkan / OpenCL)** 与 **兼容模式 (固定 2048 块)**、折叠高级参数抽屉，以及独立的 **AVX2 极速质检页**。有损处理请保留原件。
+For the complete Chinese desktop guide, see [GUI.zh-CN.md](GUI.zh-CN.md).

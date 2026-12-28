@@ -11,7 +11,7 @@
 
 > **有损处理——请务必保留原始无损母带。**
 
-[发行版下载 (v1.4.0)](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0) · [在线 ABX 盲测](https://2080tismqz.github.io/FlatFLAC/) · [GUI 使用说明](cli/GUI.md) · [CLI 规格书](docs/CLI_SPEC_v1.4.md) · [设计笔记](docs/DESIGN_NOTES.md) · [更新日志](CHANGELOG.md)
+[发行版下载 (v1.4.0)](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0) · [在线 ABX 盲测](https://2080tismqz.github.io/FlatFLAC/) · [GUI 使用说明](cli/GUI.zh-CN.md) · [CLI 规格书](docs/CLI_SPEC_v1.4.zh-CN.md) · [设计笔记](docs/DESIGN_NOTES.zh-CN.md) · [更新日志](CHANGELOG.md)
 
 ---
 
@@ -94,7 +94,7 @@ flatflac output.flac --analyze input.flac --json
 3. **标准 FLAC 变长分帧与精修：** 在 RFC 9639 Streamable Subset 范围内搜索可变块长（512–4608 采样点，`--compat` 下固定 2048），叠加多窗切趾与受界残差精修，并在落盘前按实际编码帧长复核预算。
 4. **CPU / GPU 混合粗筛：** 长于 15 秒的曲目自动调用内嵌 Vulkan 1.1 或 OpenCL 1.2 着色器加速候选粗筛，最终帧长实测、精修与 MD5 校验始终由 CPU `libFLAC` 完成。科研复现可使用 `--backend cpu --equal-screen` 启用更宽的 `±3` 候选搜索。
 
-完整算法细节、消融数据与 JSON 字段说明见 [docs/CLI_SPEC_v1.4.md](docs/CLI_SPEC_v1.4.md) 与 [docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)。
+完整算法细节、消融数据与 JSON 字段说明见 [docs/CLI_SPEC_v1.4.zh-CN.md](docs/CLI_SPEC_v1.4.zh-CN.md) 与 [docs/DESIGN_NOTES.zh-CN.md](docs/DESIGN_NOTES.zh-CN.md)。
 
 ---
 
@@ -157,7 +157,7 @@ flatflac output.flac --analyze input.flac --json
 ## 适用边界
 
 - **什么时候该用 Opus：** FlatFLAC 面向 400–600 kbps 且要求标准 FLAC 生态兼容的场景；若不需要 FLAC 兼容、追求 128–256 kbps 极小体积，请直接使用 Opus。
-- **依赖 FLAC 语法（不适配 ALAC）：** 压缩收益依赖 FLAC 逐子帧 `wasted_bits` 右移机制；标准 ALAC 无此字段，做 `2^s` 量化反而增大体积（见[技术分析](docs/DESIGN_NOTES.md#6-why-flatflac-does-not-port-to-standard-alac)）。
+- **依赖 FLAC 语法（不适配 ALAC）：** 压缩收益依赖 FLAC 逐子帧 `wasted_bits` 右移机制；标准 ALAC 无此字段，做 `2^s` 量化反而增大体积（见[技术分析](docs/DESIGN_NOTES.zh-CN.md#6-为什么-flatflac-不适配标准-alac)）。
 - **硬件与采样率范围：** 预编译 x86_64 二进制要求 AVX2+FMA3+BMI2（`x86-64-v3`），原生支持 44.1 / 48 / 96 kHz 的 16/24-bit 单/双声道 PCM。
 
 ---

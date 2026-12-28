@@ -1,6 +1,8 @@
 # FlatFLAC Design Notes & Ablations
 
-This document records the architecture rationale, ablation plots, and negative neural experiments behind FlatFLAC v1.0.0.
+**English** | [简体中文](DESIGN_NOTES.zh-CN.md)
+
+This document records the architecture rationale, ablation plots, negative experiments, and `v1.0 → v1.5` engineering/research findings behind FlatFLAC.
 
 ## 1. Why Zero Neural Parameters?
 
@@ -78,5 +80,58 @@ Across the 6 locked unseen masters, v1.3.0 beats v1.1/v1.2 unanimously on **6/6 
 <p align="center">
   <img src="assets/v130_upgrade.png" alt="FlatFLAC v1.3.0 compression gain over v1.1/v1.2 and throughput progression" width="90%" />
 </p>
+
+## 8. v1.2 → v1.5 Exploration: Parity Alignment, v1.4 Budget Hardening & Diminishing Returns
+
+Subsequent engineering audits and controlled ablations across `v1.2` through `v1.4.0` (and `v1.5` experimental branches) evaluated **18 public 12-s excerpts** (12 EBU SQAM 16b/44.1k, 2 Open Goldberg 24b/96k, 4 Live Music Archive 24b/96k) and **10 held-out full-length public tracks** (40.2 min total: 5 uncompressed 16b/44.1k MUSDB18-HQ mixtures + 5 Live 24/96 concert tracks). Five key engineering conclusions emerged:
+
+### 8.1 Why Checkerboard Quantization (`qD2`) Works: FLAC Mid/Side Parity Alignment
+
+Earlier versions observed empirically that adding odd-index sum/difference candidates improved bitrate, but did not isolate *why*. Controlled experiments pinpointed the mechanism directly to RFC 9639 stereo subframe syntax:
+
+- **Square grid (`qZ^2`, `q = 2^s`, `s >= 1`) conflicts with FLAC Mid/Side:** Rounding `L` and `R` independently gives `S_hat = 2^s(u_L - u_R)` (`s` guaranteed trailing zeros) and `M_hat = 2^(s-1)(u_L + u_R)` (only `s-1` guaranteed zeros). After stripping those zeros via `wasted_bits`, the shifted integers `u_L + u_R` and `u_L - u_R` still have **identical least significant bits** at every sample. On high-resolution correlated Gaussian noise, this shared parity costs **`+1.01 bits/pair`** in standalone M/S subframes and suppresses M/S usage in full encoding to just **3.3%** of frames (`850/856` sample-exact).
+- **Checkerboard (`qD2`) restores unconstrained Mid/Side:** Rounding sum and difference (`m = round((L+R)/(2q))`, `d = round((L-R)/(2q))`, `(L_hat, R_hat) = q(m+d, m-d)`) guarantees `s` zeros in `M` and `s+1` zeros in `S` (`2s+1` total, matching half point density) and shifts into unconstrained integers `(m, d)`.
+- **Controlled disentanglement (fixed PCM & end-to-end):**
+  - Holding quantized PCM fixed across all **6,486 frames** of the 18 excerpts, adding M/S to `{L/R, L/S, S/R}` wins on **0 / 6,486 frames** (`0.00 bits/pair`) on `qZ^2`, versus **5,480 / 6,486 frames** (`84.5%` pooled; `78.9%` excerpt-equal mean) on `qD2`, cutting mean best payload from `4.82` to `4.60 bits/pair` (**−0.22 bits/pair**).
+  - End-to-end (`v1.4.0`, [public_internal_v140.csv](../benchmarks/public_internal_v140.csv)), adding `qD2` reduces weighted-distortion BD-Rate by **−0.86%** on both the 18 excerpts (`18/18`) and 10 full-length tracks (`10/10`), raising M/S frame share from **3.3% → 42.2%** (any side mode `22.4% → 57.6%`). Turning off all side modes on odd grids completely eliminates the saving (`+0.09%` excerpts, `+0.00%` full-length tracks), and equal-density dual-orientation rectangles (`qZ x 2qZ`) yield only `−0.02%`.
+
+### 8.2 Exact Half-LSB Midpoint vs. Full Conditional Diamond CD (Why v1.4 Keeps the Inscribed Box)
+
+In `v1.4.0`, odd-grid LPC coordinate descent was tightened so the stereo midpoint `(L+R)/2` preserves its exact `0.5` LSB component when `L+R` is odd, using the inscribed box `|q*m - mu| <= T_g/2` and `|2q*d - delta| <= T_g` (`T_g = min(T_gL, T_gR)`). Because baseline checkerboard rounding has errors at most `q/2` and `q <= T_g`, an admissible integer lattice point is guaranteed to exist (zero empty intervals; samples at PCM rails stay fixed).
+
+We also built and benchmarked an experimental `v1.5` branch (`--diamond-cd`) expanding that inscribed box to the full conditional channelwise `L_inf` diamond while refitting LPC coefficients each sweep:
+- **Outcome (diminishing returns):** Weighted BD-Rate changed by only **`+0.0054%`** on the 18 excerpts (`+0.0061%` fixed-block) and **`+0.0015%`** on the 10 full-length tracks (`< 0.01%`), while reducing median speed to **`0.939×`** (`0.868×–1.043×`). Production `v1.4.0` therefore keeps the simpler, faster inscribed box.
+
+### 8.3 Post-Refinement Core Byte Budget, Greedy Repair & Non-Monotone SNR Search
+
+- **Strict core-stream budget (`v1.4.0`):** Because six-window upgrade and LPC-CD can slightly alter final FLAC packet sizes, `v1.4.0` re-measures all selected frames before writing and repairs any over-budget core stream (`42 B` header + audio frames) via greedy leaf downgrades minimizing `Delta D_w / min(s, b)` (capping credited savings `s` at the remaining deficit `b`). Result: **`0/72`** excerpt and **`0/40`** full-length core overruns (metadata and `SEEKTABLE` remain outside the core ceiling; core vs. file BD-Rate differs by `< 0.0015` percentage points).
+- **Primal–dual gap & non-monotone SNR handling:** On frozen graphs across 72 primary excerpt runs, the Lagrangian primal–dual gap had median **`0.204%`** (95th **`2.59%`**, max **`8.45%`**). Because unweighted track error `E(lambda)` is not strictly monotone along the `alpha = 0.8` weighted frontier (observed on `7/18` excerpts), the SNR solver initializes from lossless and tracks the lowest-bitrate feasible incumbent, meeting `55.00 dB` on **`18/18`** excerpts (median `+0.00014 dB`, max `+0.039 dB`).
+
+### 8.4 Short Excerpt vs. Full-Length Scaling & Screening Width (`±1` vs. `±3`)
+
+Comparing cumulative BD-Rate gains over a fixed-2048 square-grid baseline ([public_internal_v140.csv](../benchmarks/public_internal_v140.csv)):
+
+| Cumulative Step vs. Fixed-2048 Square Grid | 18 Excerpts (12 s) Wt. / IB | 10 Full-Length Tracks (3–5 min) Wt. / IB |
+|---|---|---|
+| Checkerboard (`qD2`), all side modes off | `+0.09%` / `+0.15%` | `+0.00%` / `−0.00%` |
+| **Checkerboard (`qD2`)** | **−0.86%** / **−0.80%** | **−0.86%** / **−0.87%** |
+| `+` variable block sizes (`512..4608`) | `−2.45%` / `−1.52%` | `−1.60%` / `−1.43%` |
+| `+` six-window search | `−2.87%` / `−1.99%` | `−1.61%` / `−1.43%` |
+| `+` residual refinement (full, `±3`) | **−3.11%** / **−2.27%** | **−1.67%** / **−1.49%** |
+| Fixed-2048 `--compat` (full) | `−1.59%` / `−1.62%` | `−0.93%` / `−0.93%` |
+
+- **Practical takeaway:** On real full-length tracks, **checkerboard (`−0.86%`) + variable blocks (`−0.74%`)** account for nearly the entire compression gain (`−1.60%` of `−1.67%`). Furthermore, default fast `±1` candidate screening matches wider `±3` (`--equal-screen`) within **`0.01%`** on full-length tracks while running **`2.3×` faster** (`23.7×` vs. `10.4× RT` median on a 6-core Xeon E-2176M).
+
+### 8.5 Unshaped vs. Shaped Peer Comparison & Power-Weighting Trade-Offs
+
+To separate whole-file allocation from psychoacoustic noise shaping, `v1.4.0` was benchmarked against both **unshaped** (`-s0`, `-s o`) and **shaped** WavPack Hybrid and lossyWAV + FLAC -8 across all 18 excerpts and 10 full-length public tracks ([public_external_v140.csv](../benchmarks/public_external_v140.csv)):
+
+<p align="center">
+  <img src="assets/benchmarks_v140.png" alt="FlatFLAC v1.4.0 MUSDB18-HQ rate-distortion and local 4.5-s SNR profile" width="94%" />
+</p>
+
+- Against unshaped peers, FlatFLAC reduces weighted-distortion bitrate by **`7.29%–22.69%`** and quiet-passage P10 bitrate by **`10.47%–26.18%`**.
+- **Explicit trade-offs:** On live 24-bit/96 kHz concert tracks with quiet hall ambience and spoken banter, power weighting (`alpha = 0.8`) shifts bits to quiet sections (`−12.65%` to `−18.36%` P10) at a small unweighted whole-track IB cost (`+0.68%` / `+4.05%` vs. WavPack). On 12 SQAM clips at 60% budget, **99.4%** of the net 4–20 kHz LSD gap vs. shaped WavPack resides in quiet bins below `−80 dBFS`, and ITU-R BS.1387-2 PEAQ Basic saturates at `0.000` clipped ODG on `10/12` clips (so no perceptual superiority claim is made).
+
 
 
