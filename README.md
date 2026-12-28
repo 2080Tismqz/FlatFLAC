@@ -127,23 +127,24 @@ Evaluated on 100% public audio — **18 excerpts** (12 EBU SQAM 16b/44.1k + 2 Op
 
 - **Trade-offs to expect:** On live 24-bit/96 kHz recordings with long quiet hall ambience and spoken banter, whole-track power weighting protects quiet passages (`−12.65%` to `−18.36%` P10) at a small unweighted whole-track IB cost (`+0.68%` / `+4.05%` vs. WavPack). Higher 4–20 kHz LSD vs. shaped WavPack (`+12.42%` on MUSDB18-HQ) is **not** treble roll-off — on the 12 SQAM clips at 60% budget, **99.4%** of the net LSD gap comes from quiet bins below `−80 dBFS` where flat quantization noise raises the log ratio.
 - **Component gains (`v1.4.0` vs. fixed-2048 square grid):** Adding checkerboard stereo quantization alone saves **−0.86%** weighted bitrate on both the 18 excerpts (`18/18`) and 10 full-length tracks (`10/10`) — and vanishes (`+0.09%` / `+0.00%`) if side modes are disabled. Full `--compat` saves **−1.59%** / **−0.93%**, and full variable-block saves **−3.11%** / **−1.67%**.
-- **v1.4.0 CPU throughput** (10 full-length public tracks, 6-core Xeon E-2176M): median **23.7× RT** (default `±1` variable-block), **44.0× RT** (`--compat` fixed-2048), and **10.4× RT** (`--equal-screen`).
+- **v1.4.0 CPU throughput** (10 full-length public tracks on the reference machine below): median **23.7× RT** (default `±1` variable-block), **44.0× RT** (`--compat` fixed-2048), and **10.4× RT** (`--equal-screen`).
 
-### 2. Typical `--snr 55` Library Savings & GPU Throughput *(archived v1.3.0)*
+### 2. Local v1.4.0 Throughput (`--snr 55`) & Library Savings
 
-- **22-track library (`--auto balanced`, 55 dB):** Mean bitrate drops from **1,403.6 kbps** (`libFLAC -8`, block 4096) to **454.2 kbps** (**−67.6%** aggregate; **65.1%** per-track mean, range **44.4%–79.1%**), median **44.9× RT** ([CSV](benchmarks/private_benchmark.csv), [block-size check](benchmarks/block_size.csv)).
-- **4 full-length tracks (`--snr 55`, C11 CPU vs. Quadro P2000 Vulkan; [CSV](benchmarks/throughput4_v130.csv)):**
+- **Test machine:** Intel Xeon E-2176M @ 2.70 GHz (6C/12T) · 48 GB DDR4-2667 (2 DIMMs) · NVIDIA Quadro P2000 with Max-Q Design (4 GB, Driver 582.99) · Windows 11 IoT Enterprise LTSC 24H2 (Build 26100.10251, 64-bit).
+- **4 full-length tracks (`v1.4.0`, `--snr 55 --verify`, 23 min total, encode RT & output kbps; [CSV](benchmarks/throughput4_v140.csv)):**
 
-| Track | Format | Lossless `FLAC -8` | CPU (`kbps`) | Vulkan (`kbps`) | `--compat` Vulkan (`kbps`) |
-|---|---|---:|---:|---:|---:|
-| Beethoven *Pathétique* Mvt. 1 | 16b / 44.1k | 461.1k | 33.3× (`256.4k`) | **39.8× (`256.3k`)** | **45.1× (`261.0k`)** |
-| RADWIMPS — 正解 (18FES ver.) | 16b / 44.1k | 821.1k | 52.4× (`396.5k`) | **54.4× (`396.5k`)** | **95.4× (`400.0k`)** |
-| tayori — 方舟 | 24b / 48k | 1,799.2k | 41.4× (`506.6k`) | **47.7× (`506.2k`)** | **77.4× (`510.8k`)** |
-| 古川本舗 & 25時 — 君の夜をくれ | 16b / 44.1k | 881.4k | 48.2× (`436.1k`) | **47.1× (`435.8k`)** | **91.1× (`438.4k`)** |
+| Track | Format | Lossless `FLAC -8` | CPU AVX2 | Vulkan | OpenCL | `--compat` (VK / CPU) |
+|---|---|---:|---:|---:|---:|---:|
+| Beethoven *Pathétique* Mvt. 1 | 16b / 44.1k | 461.1k | 24.5× (`256.2k`) | **34.6× (`256.1k`)** | 32.6× (`256.1k`) | **39.2×** / 37.0× (`260.9k`) |
+| RADWIMPS — 正解 (18FES ver.) | 16b / 44.1k | 821.1k | 43.8× (`396.4k`) | **44.9× (`396.4k`)** | 42.4× (`396.4k`) | 76.6× / **83.2×** (`399.9k`) |
+| tayori — 方舟 | 24b / 48k | 1,799.2k | 38.0× (`506.7k`) | **44.2× (`506.2k`)** | 41.3× (`506.2k`) | 76.5× / **82.7×** (`510.9k`) |
+| 古川本舗 & 25時 — 君の夜をくれ | 16b / 44.1k | 881.4k | 45.2× (`436.1k`) | **50.4× (`435.7k`)** | 42.3× (`435.7k`) | **79.2×** / 66.7× (`438.4k`) |
 
-Standalone `--analyze` AVX2+FMA3 distortion/bound scoring takes **9–15 ms** on a 202 s 24-bit/48 kHz track (~0.3–0.4 s including `libFLAC` CRC/MD5 decode).
+- **Standalone `--analyze` audit (`v1.4.0`):** AVX2+FMA3 distortion/bound scoring takes **13–21 ms** on *方舟* (202 s, 24b/48k; **9.5–45.9 ms** across all 4 tracks; ~0.45–1.41 s total including dual-file `libFLAC` CRC/MD5 decode).
+- **22-track library savings *(archived v1.3.0, `--auto balanced` 55 dB)*:** Mean bitrate drops from **1,403.6 kbps** (`libFLAC -8`, block 4096) to **454.2 kbps** (**−67.6%** aggregate; **65.1%** per-track mean, range **44.4%–79.1%**; [CSV](benchmarks/private_benchmark.csv), [block-size check](benchmarks/block_size.csv)).
 
-> **Hardware note:** CPU (AVX2) and GPU (Vulkan/OpenCL) speeds depend on your machine's hardware, memory bandwidth, and system load, and are for reference only.
+> **Hardware note:** CPU (AVX2) and GPU (Vulkan/OpenCL) speeds depend on your machine's hardware, memory bandwidth, driver, and system load, and are provided for reference only.
 
 ---
 
