@@ -756,6 +756,71 @@ static inline int clamp_k(double c_val, int d, int cap_v, int min_lossy_k) {
     return (kv >= min_lossy_k) ? kv : 0;
 }
 
+/* Portable exact arithmetic floor division by power-of-two step = 1 << shift. */
+static inline int64_t ff_floor_div_pow2(int64_t u, int shift) {
+    if (u >= 0) return u >> shift;
+    const int64_t step = INT64_C(1) << shift;
+    return -(((-u) + step - 1) >> shift);
+}
+
+/* Use exactly the same quantizer for rating and final PCM.
+   Samples already at low/high may stay (or step inward when high is odd);
+   interior samples that round onto low or high step inward by one quantum. */
+static inline int32_t mono_sample(int32_t v, int shift, int32_t low, int32_t high) {
+    if (!shift) return v;
+    const int64_t step = INT64_C(1) << shift;
+    int64_t q = ff_floor_div_pow2((int64_t)v + (step >> 1), shift) * step;
+    if (q >= high && v != high) q -= step;
+    if (q > high) q -= step;
+    if (q <= low && v != low) q += step;
+    if (q < low) q += step;
+    return (int32_t)q;
+}
+
+/* Materialize independent fixed-block lossless frames for DS restoration (with optional SEEKTABLE). */
+int ff_lossless_pcm_with_seek(const AudioInput *a, uint8_t **out, size_t *size, uint8_t **out_st, size_t *out_st_len) {
+    *out = NULL; *size = 0;
+    if (out_st) *out_st = NULL;
+    if (out_st_len) *out_st_len = 0;
+    const int bs = 4096, n = a->frames;
+    if (n <= 0 || n > INT32_MAX / 2) return 3;
+    const int nf = 1 + (n - 1) / bs;
+    const int64_t cap = (int64_t)n * a->channels * (a->bits / 8 + 1) + (int64_t)nf * 128 + 65536;
+    int64_t *starts = calloc((size_t)nf, sizeof(*starts)), *vl = calloc((size_t)nf, sizeof(*vl));
+    int64_t *off = calloc((size_t)nf, sizeof(*off)), total = 0;
+    int32_t *length = calloc((size_t)nf, sizeof(*length)), *fr = calloc((size_t)nf, sizeof(*fr));
+    int32_t *fsmp = calloc((size_t)nf, sizeof(*fsmp));
+    int32_t minlen = 0, maxlen = 0;
+    uint8_t *packets = malloc((size_t)cap), *buf = malloc((size_t)cap + 42);
+    int rc = 4;
+    if (!starts || !vl || !off || !length || !fr || !fsmp || !packets || !buf) goto done;
+    for (int i = 0; i < nf; ++i) {
+        starts[i] = (int64_t)i * bs;
+        fsmp[i] = (n - i * bs > bs) ? bs : (n - i * bs);
+    }
+    if ((a->channels == 1 ? encode_mono_libflac_c : encode_pcm_libflac_c)
+        (a->pcm, n, a->sample_rate, a->bits, bs, 1, starts, nf, vl, 1, packets, cap, off, length)) goto done;
+    if (reframe_fixed_batch_c(packets, off, length, nf, buf + 42, cap, &total, &minlen, &maxlen, fr)) goto done;
+    uint8_t md5[16];
+    ff_md5_pcm(a->pcm, n, a->channels, a->bits, md5);
+    int32_t hdr_bs = (n < bs) ? ((n < 16) ? 16 : n) : bs;
+    build_base_flac_header(buf, a->sample_rate, a->channels, a->bits, n, hdr_bs, hdr_bs, minlen, maxlen, md5);
+    if (out_st && out_st_len) {
+        *out_st = ff_build_seektable(fr, fsmp, nf, a->sample_rate, out_st_len);
+    }
+    *out = buf;
+    *size = (size_t)total + 42;
+    buf = NULL;
+    rc = 0;
+done:
+    free(starts); free(vl); free(off); free(length); free(fr); free(fsmp); free(packets); free(buf);
+    return rc;
+}
+
+int ff_lossless_pcm(const AudioInput *a, uint8_t **out, size_t *size) {
+    return ff_lossless_pcm_with_seek(a, out, size, NULL, NULL);
+}
+
 /* Native 1-channel mono RDO encoder (preserves exact channels=1, T_ijh hard bound, zero clips, exact SNR/bitrate!) */
 static int encode_mono_rdo(
     const int32_t *x,
@@ -802,14 +867,35 @@ static int encode_mono_rdo(
     int *s_cap = (int *)malloc((size_t)nf * sizeof(int));
     int max_cap_any = 0;
     for (int f = 0; f < nf; f++) {
+        int st = f * bs, cnt = (n - st > bs) ? bs : (n - st);
         int sb0 = f * 4, sb1 = (sb0 + 4 < n512) ? (sb0 + 4) : n512;
         double tmin = 1e30;
         for (int sb = sb0; sb < sb1; sb++) if (t512[sb] < tmin) tmin = t512[sb];
         int sc = (int)floor(log2(fmax(2.0 * tmin, 1.0)));
         if (sc < 0) sc = 0; if (sc > max_s) sc = max_s;
+        /* Exact sample-wise certification: verify EVERY sample under mono_sample
+           satisfies |q - v| <= t512[sb], remains in [lim_lo, lim_hi], and never
+           creates a new rail clip; decrement sc until strictly valid. */
         while (sc > 0) {
-            int bad = 0; int64_t step = 1LL << sc;
-            for (int sb = sb0; sb < sb1; sb++) if ((double)(pk512[sb] - S + step) > t512[sb]) { bad = 1; break; }
+            int bad = 0;
+            for (int sb = 0; sb < 4 && st + sb * 512 < n && !bad; sb++) {
+                int s0 = st + sb * 512;
+                int scnt = (st + cnt - s0 > 512) ? 512 : (st + cnt - s0);
+                double t_lim = t512[f * 4 + sb];
+                for (int i = 0; i < scnt; i++) {
+                    int32_t v = x[s0 + i];
+                    int32_t q = mono_sample(v, sc, lim_lo, lim_hi);
+                    int64_t err = (int64_t)q - (int64_t)v;
+                    if (err < 0) err = -err;
+                    if (q < lim_lo || q > lim_hi ||
+                        (q == lim_lo && v != lim_lo) ||
+                        (q == lim_hi && v != lim_hi) ||
+                        (double)err > t_lim) {
+                        bad = 1;
+                        break;
+                    }
+                }
+            }
             if (!bad) break;
             sc--;
         }
@@ -826,26 +912,15 @@ static int encode_mono_rdo(
     for (int f = 0; f < nf; f++) starts[f] = (int64_t)f * bs;
 
     for (int s = 0; s < n_shifts; s++) {
-        int64_t half = (s > 0) ? (1LL << (s - 1)) : 0;
-        int64_t step = 1LL << s;
         for (int f = 0; f < nf; f++) {
             int st = f * bs, cnt = (n - st > bs) ? bs : (n - st);
             int use_s = (s <= s_cap[f]) ? s : s_cap[f];
-            int64_t h_use = (use_s > 0) ? (1LL << (use_s - 1)) : 0;
-            int64_t st_use = 1LL << use_s;
             double ef = 0.0, df = 0.0;
             for (int sb = 0; sb < 4 && st + sb * 512 < n; sb++) {
                 int s0 = st + sb * 512, scnt = (st + cnt - s0 > 512) ? 512 : (st + cnt - s0);
                 double esb = 0.0;
                 for (int i = 0; i < scnt; i++) {
-                    int32_t v = x[s0 + i], q = v;
-                    if (use_s > 0) {
-                        int64_t t = ((int64_t)v + h_use) >> use_s;
-                        int64_t qq = t << use_s;
-                        if (qq > lim_hi) qq -= st_use;
-                        if (qq < lim_lo) qq += st_use;
-                        q = (int32_t)qq;
-                    }
+                    int32_t v = x[s0 + i], q = mono_sample(v, use_s, lim_lo, lim_hi);
                     qbuf[s0 + i] = q;
                     double dv = (double)(v - q);
                     esb += dv * dv * inv_s2;
@@ -855,7 +930,7 @@ static int encode_mono_rdo(
             }
             d_mat[f * n_shifts + s] = df;
             e_mat[f * n_shifts + s] = ef;
-            (void)half; (void)step;
+
         }
         int64_t *rcol = (int64_t *)malloc((size_t)nf * sizeof(int64_t));
         encode_mono_libflac_c(qbuf, n, fs, bits, bs, 7, starts, nf, rcol, 0, NULL, 0, NULL, NULL);
@@ -931,17 +1006,8 @@ static int encode_mono_rdo(
     for (int f = 0; f < nf; f++) {
         int st = f * bs, cnt = (n - st > bs) ? bs : (n - st);
         int s = best_s[f]; if (s > 0) any_lossy = 1;
-        int64_t half = (s > 0) ? (1LL << (s - 1)) : 0, step = 1LL << s;
-        for (int i = 0; i < cnt; i++) {
-            int32_t v = x[st + i], q = v;
-            if (s > 0) {
-                int64_t qq = (((int64_t)v + half) >> s) << s;
-                if (qq > lim_hi) qq -= step;
-                if (qq < lim_lo) qq += step;
-                q = (int32_t)qq;
-            }
-            qbuf[st + i] = q;
-        }
+        for (int i = 0; i < cnt; i++)
+            qbuf[st + i] = mono_sample(x[st+i], s, lim_lo, lim_hi);
     }
 
     int64_t pkt_cap = (int64_t)n * (bits / 8 + 2) + (int64_t)nf * 64 + 65536;

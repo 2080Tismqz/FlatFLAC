@@ -14,8 +14,8 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-EXE = ROOT / "dist" / "win64" / "flatflac.exe"
-DEB = ROOT / "dist" / "flatflac_1.4.0-1_amd64.deb"
+EXE = Path(sys.argv[1]).resolve() if __name__ == "__main__" and len(sys.argv)>1 else ROOT / "dist" / "win64" / "flatflac.exe"
+DEB = ROOT / "dist" / "flatflac_1.4.1-1_amd64.deb"
 FLAC_BIN = Path(os.environ.get("FLAC_TEST_BIN", shutil.which("flac") or "flac"))
 ROBIN_HEART = Path(os.environ.get("FLATFLAC_ROBIN_HEART", "missing-optional-source"))
 ROBIN_SUN = Path(os.environ.get("FLATFLAC_ROBIN_SUN", "missing-optional-source"))

@@ -1,6 +1,6 @@
-/* FlatFLAC 1.4.0 Zero-Console Native Windows GUI Launcher
+/* FlatFLAC 1.4.1 Zero-Console Native Windows GUI Launcher
  * - Dynamically searches local bundled python & ancestor .venv/venv directories (any depth)
- * - Embeds new FlatFLAC 1.4.0 icon via flatflac_gui.rc (PE Subsystem = WINDOWS_GUI, zero console flash)
+ * - Embeds new FlatFLAC 1.4.1 icon via flatflac_gui.rc (PE Subsystem = WINDOWS_GUI, zero console flash)
  * - Captures startup stderr for 1.5s and shows a clear error dialog if launch fails (never vanishes silently!)
  */
 #ifndef UNICODE
@@ -69,7 +69,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
 
     find_gui_script(dir, script, 2048);
     if (!script[0]) {
-        MessageBoxW(NULL, L"Cannot find flatflac_gui.py beside FlatFLAC-GUI.exe.", L"FlatFLAC 1.4.0", MB_ICONERROR);
+        MessageBoxW(NULL, L"Cannot find flatflac_gui.py beside FlatFLAC-GUI.exe.", L"FlatFLAC 1.4.1", MB_ICONERROR);
         return 2;
     }
 
@@ -109,7 +109,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
         if (err_rd) CloseHandle(err_rd);
         wchar_t msg[2560];
         swprintf(msg, 2560, L"Failed to launch Python runtime:\n%ls\n\nPlease install Python 3 + PyQt6 (pip install PyQt6).", pyw);
-        MessageBoxW(NULL, msg, L"FlatFLAC 1.4.0", MB_ICONERROR);
+        MessageBoxW(NULL, msg, L"FlatFLAC 1.4.1", MB_ICONERROR);
         return 3;
     }
 
@@ -128,7 +128,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
             swprintf(msg, 3072,
                 L"FlatFLAC GUI exited with code %lu.\nPython: %ls\n\n%ls\n\nTip: pip install PyQt6",
                 (unsigned long)exit_code, pyw, err_w[0] ? err_w : L"(no stderr output)");
-            MessageBoxW(NULL, msg, L"FlatFLAC 1.4.0", MB_ICONERROR);
+            MessageBoxW(NULL, msg, L"FlatFLAC 1.4.1", MB_ICONERROR);
         }
     }
 

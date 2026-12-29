@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""FlatFLAC 1.4.0 — Minimalist Cross-Platform Desktop GUI (Windows / Linux / macOS)
+"""FlatFLAC 1.4.1 — Minimalist Cross-Platform Desktop GUI (Windows / Linux / macOS)
 Drives the native C11 `flatflac` binary (CPU AVX2+FMA3 / Vulkan 1.1 / OpenCL 1.2 + --compat + --analyze).
-Design language: Deep Obsidian (#0B0E14) + Electric Cyan (#19D3EE), aligned with the FlatFLAC 1.4.0 icon.
+Design language: Deep Obsidian (#0B0E14) + Electric Cyan (#19D3EE), aligned with the FlatFLAC 1.4.1 icon.
 """
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QSizePolicy,
     QPushButton,
@@ -48,7 +49,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 DEFAULT_FOLDER = "flatflac_output"
 # Indicative SNR at q = 2 * 0.05 * RMS and noise power q^2 / 12.
 # The actual lattice, local bounds and LSB floors are signal-dependent.
@@ -61,7 +62,47 @@ AUDIO_EXTS = {".flac", ".wav", ".aiff", ".aif"}
 I18N = {
     "zh": {
         "tab_encode": "压缩",
+        "tab_dual": "双流恢复",
         "tab_analyze": "极速质检",
+        "dual_chk": "双流可逆（同时生成 .flatflacc）",
+        "dual_tip": "额外生成同名 .flatflacc 校正副流，主 .flac 仍为标准可播放文件",
+        "dual_warn": "主文件有损，保留两份（.flac + .flatflacc）才能无损恢复",
+        "inplace_dual_tip": "双流模式不支持原地替换源文件，请输出到目标文件夹",
+        "ds_title": "双流校验与无损还原",
+        "ds_sub": "拖入或选择 .flac / .flatflacc，经 CRC-32 + SHA-256 + MD5 核对后逐样本无损还原",
+        "ds_main": "主文件 (.flac)",
+        "ds_corr": "校正文件 (.flatflacc)",
+        "ds_out": "还原输出",
+        "ds_fmt_flac": "FLAC（继承标签/封面）",
+        "ds_fmt_wav": "WAV（未压缩）",
+        "ds_verify": "校验配对",
+        "ds_restore": "无损恢复",
+        "ds_running": "正在核对双流校验与无损还原…",
+        "ds_force": "覆盖已有目标文件",
+        "ds_force_tip": "若还原输出路径已存在同名文件，允许覆盖写入",
+        "ds_open": "打开还原目录",
+        "ds_kpi_status": "校验与还原状态",
+        "ds_kpi_sizes": "配对体积明细",
+        "ds_kpi_md5": "MD5 / SHA-256 摘要",
+        "ds_need_main": "请先选择或拖入主 .flac 文件",
+        "ds_missing_main": "找不到主文件，请检查路径是否存在",
+        "ds_need_out": "请先指定还原输出路径",
+        "ds_pass": "校验通过 ✓",
+        "ds_restored": "还原完成 ✓",
+        "ds_fail": "校验失败",
+        "ds_fail_restore": "还原失败",
+        "ds_zero_yes": "全零残差（无损直通）",
+        "ds_zero_no": "可逆残差 · 最大单样本差 {err}",
+        "ds_pair_sub": "主文件 {main} + 校正 {corr}",
+        "ds_rest_sub": "{fmt} · 逐样本核对通过 · {rt:.1f}× RT",
+        "ds_rest_msg": "已无损还原为 {fmt}：{name}（{sec:.2f}s · {rt:.1f}× RT）",
+        "ds_ver_msg": "{ch}声道 · {bits}-bit / {sr} Hz · {dur:.1f}s（{ms:.0f} ms）",
+        "ds_md5_ok": "MD5 + SHA-256 一致 ✓",
+        "ds_md5_orig": "原曲 MD5：{orig}",
+        "ds_md5_base": "主文件 MD5：{base}",
+        "ds_send_ctx": "在「双流恢复」中校验 / 还原",
+        "an_need_files": "请先选择或拖入「待测文件」和「无损原曲」",
+        "an_missing_file": "找不到指定文件，请检查路径是否存在",
         "advanced": "高级",
         "drop_title": "拖入 FLAC / WAV / AIFF 文件或文件夹",
         "add_files": "+ 添加文件",
@@ -146,7 +187,47 @@ I18N = {
     },
     "en": {
         "tab_encode": "Encode",
+        "tab_dual": "DualStream",
         "tab_analyze": "Analyze",
+        "dual_chk": "DualStream (also write .flatflacc)",
+        "dual_tip": "Also emit a sibling .flatflacc correction file; main .flac remains byte-exact and playable anywhere",
+        "dual_warn": "Main file is lossy; keep both (.flac + .flatflacc) for lossless restoration",
+        "inplace_dual_tip": "In-place replacement is disabled in DualStream mode; choose an output folder instead",
+        "ds_title": "DualStream Pair Verification & Lossless Restoration",
+        "ds_sub": "Drop or pick .flac / .flatflacc to verify via CRC-32 + SHA-256 + MD5 and restore bit-exact lossless audio",
+        "ds_main": "Main File (.flac)",
+        "ds_corr": "Correction (.flatflacc)",
+        "ds_out": "Restore Output",
+        "ds_fmt_flac": "FLAC (keep tags/art)",
+        "ds_fmt_wav": "WAV (uncompressed)",
+        "ds_verify": "Verify Pair",
+        "ds_restore": "Restore Lossless",
+        "ds_running": "Verifying / restoring DualStream pair…",
+        "ds_force": "Overwrite existing target",
+        "ds_force_tip": "Allow overwriting if the restore destination file already exists",
+        "ds_open": "Open Restored Folder",
+        "ds_kpi_status": "Verification & Status",
+        "ds_kpi_sizes": "Pair Size Breakdown",
+        "ds_kpi_md5": "MD5 / SHA-256 Digests",
+        "ds_need_main": "Please select or drop a main .flac file first",
+        "ds_missing_main": "Main file not found; check the file path",
+        "ds_need_out": "Please specify a restore output path first",
+        "ds_pass": "PASS ✓",
+        "ds_restored": "RESTORED ✓",
+        "ds_fail": "VERIFY FAILED",
+        "ds_fail_restore": "RESTORE FAILED",
+        "ds_zero_yes": "Zero residual (lossless pass-through)",
+        "ds_zero_no": "Reversible residual · max sample diff {err}",
+        "ds_pair_sub": "Main {main} + Sidecar {corr}",
+        "ds_rest_sub": "{fmt} · bit-exact verified · {rt:.1f}× RT",
+        "ds_rest_msg": "Restored {fmt}: {name} ({sec:.2f}s · {rt:.1f}× RT)",
+        "ds_ver_msg": "{ch}ch · {bits}-bit / {sr} Hz · {dur:.1f}s ({ms:.0f} ms)",
+        "ds_md5_ok": "MD5 + SHA-256 Match ✓",
+        "ds_md5_orig": "Orig MD5: {orig}",
+        "ds_md5_base": "Base MD5: {base}",
+        "ds_send_ctx": "Open in DualStream Verify / Restore",
+        "an_need_files": "Please select or drop both Encoded and Reference files first",
+        "an_missing_file": "Selected file not found; check the file path",
         "advanced": "Advanced",
         "drop_title": "Drop FLAC / WAV / AIFF files or folders here",
         "add_files": "+ Add Files",
@@ -232,7 +313,7 @@ I18N = {
 }
 
 # =============================================================================
-# Obsidian + Electric Cyan QSS Theme (Matches FlatFLAC 1.4.0 Icon)
+# Obsidian + Electric Cyan QSS Theme (Matches FlatFLAC 1.4.1 Icon)
 # =============================================================================
 QSS = """
 QMainWindow, QWidget#root, QMessageBox {
@@ -708,7 +789,7 @@ class DropLineEdit(QLineEdit):
 
 
 # =============================================================================
-# Main FlatFLAC 1.4.0 Window
+# Main FlatFLAC 1.4.1 Window
 # =============================================================================
 class QCheckBox(BaseCheckBox):
     """Keep the platform's checkbox semantics and draw a DPI-independent tick."""
@@ -752,8 +833,9 @@ class Stepper(QFrame):
         bar.setSpacing(0)
         spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        spin.ensurePolished()
         spin.setFixedWidth(max(width, spin.fontMetrics().horizontalAdvance(
-            spin.textFromValue(spin.maximum()) + spin.suffix()) + 10))
+            spin.textFromValue(spin.maximum()) + spin.suffix()) + 16))
         self.minus = QPushButton("−")
         self.plus = QPushButton("+")
         for btn, key, method in ((self.minus, "less", spin.stepDown), (self.plus, "more", spin.stepUp)):
@@ -792,7 +874,13 @@ class FlatFlacWindow(QMainWindow):
         self.last_out_dir: Optional[Path] = None
         self.worker: Optional[EncodeWorker] = None
         self.an_worker: Optional[AnalyzeWorker] = None
-        self.run_stats = {"ok": 0, "done": 0, "tot": 0, "orig_b": 0, "out_b": 0, "rts": []}
+        self.ds_worker: Optional[AnalyzeWorker] = None
+        self.last_restore_dir: Optional[Path] = None
+        self._ds_auto_out: str = ""
+        self._last_ds_res: Optional[dict] = None
+        self._last_an_res: Optional[dict] = None
+        self._row_outputs: dict[int, tuple[str, str]] = {}
+        self.run_stats = {"ok": 0, "done": 0, "tot": 0, "orig_b": 0, "out_b": 0, "corr_b": 0, "rts": []}
 
         self.setWindowTitle(f"FlatFLAC {VERSION}")
         self.resize(980, 650)
@@ -858,26 +946,31 @@ class FlatFlacWindow(QMainWindow):
 
         hdr.addStretch()
 
-        # Mode Switcher (Encode | Analyze)
-        seg = QFrame()
-        seg.setObjectName("segWrap")
-        seg_l = QHBoxLayout(seg)
+        # Mode Switcher (Encode | DualStream | Analyze)
+        self.seg_wrap = QFrame()
+        self.seg_wrap.setObjectName("segWrap")
+        seg_l = QHBoxLayout(self.seg_wrap)
         seg_l.setContentsMargins(3, 3, 3, 3)
         seg_l.setSpacing(2)
         self.btn_tab_enc = QPushButton()
         self.btn_tab_enc.setObjectName("segBtn")
         self.btn_tab_enc.setCheckable(True)
         self.btn_tab_enc.setChecked(True)
+        self.btn_tab_ds = QPushButton()
+        self.btn_tab_ds.setObjectName("segBtn")
+        self.btn_tab_ds.setCheckable(True)
         self.btn_tab_an = QPushButton()
         self.btn_tab_an.setObjectName("segBtn")
         self.btn_tab_an.setCheckable(True)
         self.tab_grp = QButtonGroup(self)
         self.tab_grp.addButton(self.btn_tab_enc, 0)
-        self.tab_grp.addButton(self.btn_tab_an, 1)
+        self.tab_grp.addButton(self.btn_tab_ds, 1)
+        self.tab_grp.addButton(self.btn_tab_an, 2)
         self.tab_grp.idClicked.connect(self._switch_page)
         seg_l.addWidget(self.btn_tab_enc)
+        seg_l.addWidget(self.btn_tab_ds)
         seg_l.addWidget(self.btn_tab_an)
-        hdr.addWidget(seg)
+        hdr.addWidget(self.seg_wrap)
 
         hdr.addStretch()
 
@@ -885,7 +978,11 @@ class FlatFlacWindow(QMainWindow):
         self.btn_adv.setObjectName("ghostBtn")
         self.btn_adv.setCheckable(True)
         self.btn_adv.toggled.connect(self._toggle_advanced)
+        sp_adv = self.btn_adv.sizePolicy()
+        sp_adv.setRetainSizeWhenHidden(True)
+        self.btn_adv.setSizePolicy(sp_adv)
         hdr.addWidget(self.btn_adv)
+        self._hdr_layout = hdr
 
         self.btn_lang = QPushButton("EN")
         self.btn_lang.setObjectName("ghostBtn")
@@ -993,6 +1090,8 @@ class FlatFlacWindow(QMainWindow):
         self.table = QTableWidget(0, 6)
         self.table.itemChanged.connect(self._on_item_changed)
         self.table.cellDoubleClicked.connect(self._reveal_source)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._show_table_menu)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -1108,6 +1207,19 @@ class FlatFlacWindow(QMainWindow):
         self.lbl_hw_summary.setObjectName("muted")
         row2.addWidget(self.lbl_hw_summary)
         cc_l.addLayout(row2)
+
+        # Row 3: Output mode option (decoupled from hardware row so GPU selector never cramps)
+        row3 = QHBoxLayout()
+        row3.setSpacing(10)
+        self.chk_dual = QCheckBox()
+        self.chk_dual.toggled.connect(self._on_dual_toggled)
+        self.lbl_dual_warn = QLabel()
+        self.lbl_dual_warn.setStyleSheet("color: #F8BB77; font-size: 11.5px; font-weight: 500;")
+        self.lbl_dual_warn.setVisible(False)
+        row3.addWidget(self.chk_dual)
+        row3.addWidget(self.lbl_dual_warn, 1)
+        row3.addStretch()
+        cc_l.addLayout(row3)
         self.ctrl_card = ctrl_card
         el.addWidget(ctrl_card)
 
@@ -1222,14 +1334,130 @@ class FlatFlacWindow(QMainWindow):
 
         self.stack.addWidget(p_enc)
 
-        # === PAGE 1: ANALYZE (--analyze AVX2 Comparator) ===
+        # === PAGE 1: DUALSTREAM (Verify Pair & Restore Lossless) ===
+        p_ds = QWidget()
+        dsl = QVBoxLayout(p_ds)
+        dsl.setContentsMargins(0, 0, 0, 0)
+        dsl.setSpacing(12)
+
+        ds_card = DropFrame("card")
+        ds_card.paths_dropped.connect(self._on_ds_paths_dropped)
+        dcl = QVBoxLayout(ds_card)
+        dcl.setContentsMargins(18, 16, 18, 16)
+        dcl.setSpacing(10)
+
+        self.lbl_ds_title = QLabel()
+        self.lbl_ds_title.setObjectName("dropTitle")
+        self.lbl_ds_sub = QLabel()
+        self.lbl_ds_sub.setObjectName("dropSub")
+        dcl.addWidget(self.lbl_ds_title)
+        dcl.addWidget(self.lbl_ds_sub)
+
+        ds_fg = QGridLayout()
+        ds_fg.setSpacing(8)
+        self.lbl_ds_main = QLabel()
+        self.txt_ds_main = DropLineEdit()
+        self.txt_ds_main.textChanged.connect(self._on_ds_main_changed)
+        self.btn_ds_main = QPushButton()
+        self.btn_ds_main.clicked.connect(self._pick_ds_main)
+
+        self.lbl_ds_corr = QLabel()
+        self.txt_ds_corr = DropLineEdit()
+        self.txt_ds_corr.textChanged.connect(self._on_ds_corr_changed)
+        self.btn_ds_corr = QPushButton()
+        self.btn_ds_corr.clicked.connect(self._pick_ds_corr)
+
+        self.lbl_ds_out = QLabel()
+        self.txt_ds_out = DropLineEdit()
+        self.btn_ds_out = QPushButton()
+        self.btn_ds_out.clicked.connect(self._pick_ds_out)
+
+        ds_fg.addWidget(self.lbl_ds_main, 0, 0)
+        ds_fg.addWidget(self.txt_ds_main, 0, 1)
+        ds_fg.addWidget(self.btn_ds_main, 0, 2)
+        ds_fg.addWidget(self.lbl_ds_corr, 1, 0)
+        ds_fg.addWidget(self.txt_ds_corr, 1, 1)
+        ds_fg.addWidget(self.btn_ds_corr, 1, 2)
+        ds_fg.addWidget(self.lbl_ds_out, 2, 0)
+        ds_fg.addWidget(self.txt_ds_out, 2, 1)
+        ds_fg.addWidget(self.btn_ds_out, 2, 2)
+        dcl.addLayout(ds_fg)
+
+        ds_fmt_row = QHBoxLayout()
+        ds_fmt_row.setSpacing(6)
+        self.ds_fmt_grp = QButtonGroup(self)
+        self.btn_ds_fmt_flac = QPushButton()
+        self.btn_ds_fmt_flac.setObjectName("pillBtn")
+        self.btn_ds_fmt_flac.setCheckable(True)
+        self.btn_ds_fmt_flac.setChecked(True)
+        self.btn_ds_fmt_wav = QPushButton()
+        self.btn_ds_fmt_wav.setObjectName("pillBtn")
+        self.btn_ds_fmt_wav.setCheckable(True)
+        self.ds_fmt_grp.addButton(self.btn_ds_fmt_flac, 0)
+        self.ds_fmt_grp.addButton(self.btn_ds_fmt_wav, 1)
+        self.ds_fmt_grp.idClicked.connect(self._on_ds_fmt_changed)
+        self.chk_ds_force = QCheckBox()
+        self.chk_ds_force.setObjectName("overwrite")
+        ds_fmt_row.addWidget(self.btn_ds_fmt_flac)
+        ds_fmt_row.addWidget(self.btn_ds_fmt_wav)
+        ds_fmt_row.addSpacing(12)
+        ds_fmt_row.addWidget(self.chk_ds_force)
+        ds_fmt_row.addStretch()
+        dcl.addLayout(ds_fmt_row)
+
+        self.ds_prog = QProgressBar()
+        self.ds_prog.setTextVisible(False)
+        self.ds_prog.setVisible(False)
+        dcl.addWidget(self.ds_prog)
+
+        ds_act = QHBoxLayout()
+        ds_act.setSpacing(8)
+        self.lbl_ds_msg = QLabel()
+        self.lbl_ds_msg.setObjectName("muted")
+        self.btn_ds_open = QPushButton()
+        self.btn_ds_open.setObjectName("ghostBtn")
+        self.btn_ds_open.setEnabled(False)
+        self.btn_ds_open.clicked.connect(self._open_restore_dir)
+        self.btn_ds_verify = QPushButton()
+        self.btn_ds_verify.clicked.connect(self._run_ds_verify)
+        self.btn_ds_restore = QPushButton()
+        self.btn_ds_restore.setObjectName("primaryBtn")
+        self.btn_ds_restore.clicked.connect(self._run_ds_restore)
+        ds_act.addWidget(self.lbl_ds_msg, 1)
+        ds_act.addWidget(self.btn_ds_open)
+        ds_act.addWidget(self.btn_ds_verify)
+        ds_act.addWidget(self.btn_ds_restore)
+        dcl.addLayout(ds_act)
+        dsl.addWidget(ds_card)
+
+        ds_kpis = QGridLayout()
+        ds_kpis.setSpacing(10)
+        self.ds_kpi_cards: list[tuple[QLabel, QLabel, QLabel]] = []
+        for idx in range(3):
+            kf = QFrame()
+            kf.setObjectName("kpiCard")
+            kl = QVBoxLayout(kf)
+            kl.setContentsMargins(16, 14, 16, 14)
+            kl.setSpacing(4)
+            lt = QLabel(); lt.setObjectName("kpiLabel")
+            lv = QLabel("—"); lv.setObjectName("kpiValue")
+            ls = QLabel(" "); ls.setObjectName("kpiSub")
+            ls.setWordWrap(True)
+            kl.addWidget(lt); kl.addWidget(lv); kl.addWidget(ls)
+            self.ds_kpi_cards.append((lt, lv, ls))
+            ds_kpis.addWidget(kf, 0, idx)
+        dsl.addLayout(ds_kpis)
+        dsl.addStretch()
+        self.stack.addWidget(p_ds)
+
+        # === PAGE 2: ANALYZE (--analyze AVX2 Comparator) ===
         p_an = QWidget()
         al = QVBoxLayout(p_an)
         al.setContentsMargins(0, 0, 0, 0)
         al.setSpacing(12)
 
-        an_card = QFrame()
-        an_card.setObjectName("card")
+        an_card = DropFrame("card")
+        an_card.paths_dropped.connect(self._on_an_paths_dropped)
         acl = QVBoxLayout(an_card)
         acl.setContentsMargins(18, 16, 18, 16)
         acl.setSpacing(10)
@@ -1260,6 +1488,11 @@ class FlatFlacWindow(QMainWindow):
         fg.addWidget(self.txt_an_ref, 1, 1)
         fg.addWidget(self.btn_an_ref, 1, 2)
         acl.addLayout(fg)
+
+        self.an_prog = QProgressBar()
+        self.an_prog.setTextVisible(False)
+        self.an_prog.setVisible(False)
+        acl.addWidget(self.an_prog)
 
         an_act = QHBoxLayout()
         self.lbl_an_err = QLabel()
@@ -1298,9 +1531,42 @@ class FlatFlacWindow(QMainWindow):
     def _apply_i18n(self):
         t = self.tr_s
         self.btn_tab_enc.setText(t("tab_encode"))
+        self.btn_tab_ds.setText(t("tab_dual"))
         self.btn_tab_an.setText(t("tab_analyze"))
+        for b in (self.btn_tab_enc, self.btn_tab_ds, self.btn_tab_an):
+            b.setMinimumWidth(b.fontMetrics().horizontalAdvance(b.text()) + 32)
+            b.updateGeometry()
+        self.seg_wrap.adjustSize()
+        self.seg_wrap.updateGeometry()
+        self._hdr_layout.invalidate()
         self.btn_adv.setText(t("advanced"))
         self.btn_lang.setText("EN" if self.lang == "zh" else "中文")
+
+        self.chk_dual.setText(t("dual_chk"))
+        self.chk_dual.setToolTip(t("dual_tip"))
+        self.lbl_dual_warn.setText("⚠ " + t("dual_warn"))
+
+        self.lbl_ds_title.setText(t("ds_title"))
+        self.lbl_ds_sub.setText(t("ds_sub"))
+        self.lbl_ds_main.setText(t("ds_main"))
+        self.lbl_ds_corr.setText(t("ds_corr"))
+        self.lbl_ds_out.setText(t("ds_out"))
+        self.btn_ds_fmt_flac.setText(t("ds_fmt_flac"))
+        self.btn_ds_fmt_wav.setText(t("ds_fmt_wav"))
+        self.btn_ds_main.setText(t("an_pick"))
+        self.btn_ds_corr.setText(t("an_pick"))
+        self.btn_ds_out.setText(t("an_pick"))
+        self.chk_ds_force.setText(t("ds_force"))
+        self.chk_ds_force.setToolTip(t("ds_force_tip"))
+        self.btn_ds_open.setText(t("ds_open"))
+        self.btn_ds_verify.setText(t("ds_verify"))
+        self.btn_ds_restore.setText(t("ds_restore"))
+        for (lt, _, _), k in zip(self.ds_kpi_cards, ("ds_kpi_status", "ds_kpi_sizes", "ds_kpi_md5")):
+            lt.setText(t(k))
+        if self._last_ds_res is not None:
+            self._render_ds_result(self._last_ds_res)
+        if self._last_an_res is not None:
+            self._render_an_result(self._last_an_res)
 
         self.lbl_drop_title.setText(t("drop_title"))
         self.btn_em_files.setText(t("add_files"))
@@ -1315,7 +1581,10 @@ class FlatFlacWindow(QMainWindow):
         self.btn_remove.setToolTip("只移除列表项，保留源文件" if self.lang == "zh" else "Remove entries from the queue only. Keep originals.")
         self.spin_snr.setToolTip("30.79 dB 为量化噪声估算值。整曲实际 SNR 可能更高。" if self.lang == "zh" else "30.79 dB is a quantization estimate. Actual whole-track SNR can be higher.")
         self.btn_out_pick.setText(t("choose_out"))
-        self.chk_inplace.setToolTip("直接替换源文件。保留原件请关闭此项。" if self.lang == "zh" else "Replace the source file. Leave off to keep the original.")
+        self.chk_inplace.setToolTip(
+            t("inplace_dual_tip") if self.chk_dual.isChecked()
+            else ("直接替换源文件。保留原件请关闭此项。" if self.lang == "zh" else "Replace the source file. Leave off to keep the original.")
+        )
         self.chk_inplace.setText("原地覆盖" if self.lang == "zh" else "In-place")
         self._refresh_out_label()
 
@@ -1345,6 +1614,11 @@ class FlatFlacWindow(QMainWindow):
         self.btn_compat.setToolTip(t("compat_tip"))
         self.btn_verify.setText(t("verify"))
         self.btn_verify.setToolTip(t("verify_tip"))
+        # Reserve enough width for the active preset even with large system fonts.
+        actions = [*self.preset_btns, self.btn_compat, self.btn_verify]
+        required = sum(b.sizeHint().width() for b in actions)
+        required += max(self.step_snr.width(), self.step_br.width()) + 8*6 + 74
+        self.setMinimumWidth(max(880, required))
 
         self.chk_max_br.setText(t("max_br"))
         self.lbl_jobs.setText(t("jobs"))
@@ -1460,9 +1734,30 @@ class FlatFlacWindow(QMainWindow):
         self._update_cmd_preview()
 
     def _on_inplace_toggled(self, on: bool):
+        if on and self.chk_dual.isChecked():
+            self.chk_dual.setChecked(False)
         self.in_place = on
         self.btn_out_pick.setEnabled(not on and not self._busy)
         self._refresh_out_label()
+        self._update_cmd_preview()
+
+    def _on_dual_toggled(self, on: bool):
+        self.lbl_dual_warn.setVisible(on)
+        if on:
+            self._verify_before_ds = self.btn_verify.isChecked()
+            self.chk_force.setChecked(False)
+            self.btn_verify.setChecked(True)
+        else:
+            self.btn_verify.setChecked(getattr(self, "_verify_before_ds", True))
+        self.chk_force.setEnabled(not on)
+        self.btn_verify.setEnabled(not on)
+        if on and self.chk_inplace.isChecked():
+            self.chk_inplace.setChecked(False)
+        self.chk_inplace.setEnabled(not on and not self._busy)
+        self.chk_inplace.setToolTip(
+            self.tr_s("inplace_dual_tip") if on
+            else ("直接替换源文件。保留原件请关闭此项。" if self.lang == "zh" else "Replace the source file. Leave off to keep the original.")
+        )
         self._update_cmd_preview()
 
     def _reset_out_dir(self):
@@ -1615,6 +1910,7 @@ class FlatFlacWindow(QMainWindow):
             return
         self.queue_items.clear()
         self._roots.clear()
+        self._row_outputs.clear()
         self.table.setRowCount(0)
         self._sync_checks()
         self.prog.setValue(0)
@@ -1659,13 +1955,15 @@ class FlatFlacWindow(QMainWindow):
             flags += ["-w", str(self.spin_workers.value())]
         if self.btn_compat.isChecked():
             flags.append("--compat")
-        if self.btn_verify.isChecked():
+        if self.btn_verify.isChecked() or self.chk_dual.isChecked():
             flags.append("--verify")
+        if self.chk_dual.isChecked():
+            flags.append("--dualstream")
         if self.chk_smaller.isChecked():
             flags.append("--keep-smaller")
         if self.chk_skip.isChecked():
             flags.append("--skip-existing")
-        if self.chk_force.isChecked():
+        if self.chk_force.isChecked() and not self.chk_dual.isChecked():
             flags.append("--force")
         if self.chk_dry.isChecked():
             flags.append("--dry-run")
@@ -1708,23 +2006,37 @@ class FlatFlacWindow(QMainWindow):
         tasks, renamed = [], []
         inputs = {src.resolve() for src in self.queue_items}
         claimed = set()
+        dual = self.chk_dual.isChecked()
         for row, src in enumerate(self.queue_items):
             dst = original = self._resolve_dst(src)
             skip = False
             if not self.in_place:
                 name = dst.resolve()
-                if self.chk_skip.isChecked() and (name in claimed or dst.exists()):
+                corr = dst.with_suffix(".flatflacc")
+                corr_name = corr.resolve()
+                exists_any = dst.exists() or (dual and corr.exists())
+                claimed_any = (name in claimed) or (dual and corr_name in claimed)
+                if self.chk_skip.isChecked() and (claimed_any or exists_any):
                     skip = True
                 else:
                     serial = 0
-                    while (name in inputs or name in claimed or dst.is_dir()
-                           or (os.path.lexists(dst) and not self.chk_force.isChecked())):
+                    while True:
+                        corr = dst.with_suffix(".flatflacc")
+                        corr_name = corr.resolve()
+                        bad_main = (name in inputs or name in claimed or dst.is_dir()
+                                    or (os.path.lexists(dst) and (dual or not self.chk_force.isChecked())))
+                        bad_corr = dual and (corr_name in inputs or corr_name in claimed or corr.is_dir()
+                                             or os.path.lexists(corr))
+                        if not bad_main and not bad_corr:
+                            break
                         serial += 1
                         dst = original.with_name(f"{original.stem} ({serial}){original.suffix}")
                         name = dst.resolve()
                     if serial:
                         renamed.append((src, dst))
                 claimed.add(name)
+                if dual:
+                    claimed.add(dst.with_suffix(".flatflacc").resolve())
             tasks.append(QueueTask(row, src, dst, self._build_cmd_for(src, dst), skip))
             if preview:
                 break
@@ -1738,8 +2050,9 @@ class FlatFlacWindow(QMainWindow):
         box.setIcon(QMessageBox.Icon.Information)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(self.tr_s("conflict").format(count=len(renamed)))
-        box.setInformativeText("\n".join(f"{src.name} → {dst.name}" for src, dst in renamed[:4]))
-        box.setDetailedText("\n".join(f"{src} → {dst}" for src, dst in renamed))
+        pair_sfx = " (+ .flatflacc)" if self.chk_dual.isChecked() else ""
+        box.setInformativeText("\n".join(f"{src.name} → {dst.name}{pair_sfx}" for src, dst in renamed[:4]))
+        box.setDetailedText("\n".join(f"{src} → {dst}{pair_sfx}" for src, dst in renamed))
         box.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(QMessageBox.StandardButton.Ok)
         box.button(QMessageBox.StandardButton.Ok).setText("继续编码" if self.lang == "zh" else "Continue")
@@ -1819,11 +2132,12 @@ class FlatFlacWindow(QMainWindow):
                 self.table.setItem(task.row, col, QTableWidgetItem("—"))
             self.table.setItem(task.row, 5, QTableWidgetItem(self.tr_s("st_wait")))
         self.lbl_status.setToolTip("")
+        self._row_outputs.clear()
         self.last_out_dir = tasks[0].dst.parent
         self._active.clear()
         self._set_busy(True)
         self.btn_open_out.setEnabled(False)
-        self.run_stats = {"ok": 0, "done": 0, "tot": len(tasks), "orig_b": 0, "out_b": 0, "rts": []}
+        self.run_stats = {"ok": 0, "done": 0, "tot": len(tasks), "orig_b": 0, "out_b": 0, "corr_b": 0, "rts": []}
         self.prog.setMaximum(len(tasks))
         self.prog.setValue(0)
         self.btn_start.setObjectName("stopBtn")
@@ -1840,14 +2154,16 @@ class FlatFlacWindow(QMainWindow):
     def _set_busy(self, busy):
         self._busy = busy
         for w in (self.btn_q_files, self.btn_q_dir, self.btn_q_clear, self.chk_all,
-                  self.chk_inplace, self.drawer, self.ctrl_card, self.btn_tab_an):
+                  self.drawer, self.ctrl_card, self.btn_tab_ds, self.btn_tab_an):
             w.setEnabled(not busy)
+        self.chk_inplace.setEnabled(not busy and not self.chk_dual.isChecked())
         self.btn_out_pick.setEnabled(not busy and not self.in_place)
         self._refresh_out_label()
         self._sync_checks()
 
     def closeEvent(self, event):
-        if self._busy or (self.an_worker and self.an_worker.isRunning()):
+        if (self._busy or (self.an_worker and self.an_worker.isRunning())
+                or (self.ds_worker and self.ds_worker.isRunning())):
             event.ignore()
             self.lbl_status.setText("请先停止任务或等待处理完成" if self.lang == "zh" else "Stop or finish current tasks before closing.")
             return
@@ -1875,11 +2191,32 @@ class FlatFlacWindow(QMainWindow):
             self.run_stats["ok"] += 1
             ob = int(res.get("orig_bytes", 0))
             nb = int(res.get("out_bytes", 0))
+            cb = int(res.get("corr_bytes", 0)) if res.get("dualstream") else 0
             self.run_stats["orig_b"] += ob
             self.run_stats["out_b"] += nb
+            self.run_stats["corr_b"] += cb
             if ob and nb:
-                sizes = QTableWidgetItem(size_pair(ob, nb))
-                sizes.setToolTip(size_details(ob, nb))
+                if res.get("dualstream") and cb:
+                    txt = f"{size_pair(ob, nb)} (+{fmt_bytes(cb)})"
+                    if self.lang == "zh":
+                        tip = (f"{size_details(ob, nb)}\n"
+                               f"校正文件 (.flatflacc)：{cb:,} B（{fmt_bytes(cb)}）\n"
+                               f"双流总大小：{nb + cb:,} B（{fmt_bytes(nb + cb)}）\n"
+                               f"MD5 + SHA-256 已核验")
+                    else:
+                        tip = (f"{size_details(ob, nb)}\n"
+                               f"Correction (.flatflacc): {cb:,} B ({fmt_bytes(cb)})\n"
+                               f"Pair total: {nb + cb:,} B ({fmt_bytes(nb + cb)})\n"
+                               f"MD5 + SHA-256 verified")
+                    sizes = QTableWidgetItem(txt)
+                    sizes.setToolTip(tip)
+                    out_p = res.get("output") or res.get("destination") or ""
+                    corr_p = res.get("correction") or ""
+                    if out_p:
+                        self._row_outputs[row] = (out_p, corr_p)
+                else:
+                    sizes = QTableWidgetItem(size_pair(ob, nb))
+                    sizes.setToolTip(size_details(ob, nb))
                 self.table.setItem(row, 1, sizes)
             rt = float(res.get("total_rt", 0.0))
             if rt > 0:
@@ -1898,7 +2235,9 @@ class FlatFlacWindow(QMainWindow):
                 self.table.setItem(row, 3, QTableWidgetItem(f"{snr:.2f} dB" if snr else "—"))
             self.table.setItem(row, 4, QTableWidgetItem(f"{rt:.1f}×" if rt > 0 else "—"))
             tag = self.tr_s("st_ok")
-            if res.get("verified"):
+            if res.get("dualstream"):
+                tag += " [DS✓]"
+            elif res.get("verified"):
                 tag += " ✓"
             if res.get("capped_max_bitrate"):
                 tag += " [cap]"
@@ -1935,9 +2274,15 @@ class FlatFlacWindow(QMainWindow):
             return
         ob = self.run_stats["orig_b"]
         nb = self.run_stats["out_b"]
+        cb = self.run_stats.get("corr_b", 0)
         comparison = ""
         if ob and nb:
             comparison = f" · {size_pair(ob, nb)} ({(nb - ob) / ob:+.1%})"
+            if cb:
+                if self.lang == "zh":
+                    comparison += f" · 校正 +{fmt_bytes(cb)}（双流合计 {fmt_bytes(nb + cb)}）"
+                else:
+                    comparison += f" · +.flatflacc {fmt_bytes(cb)} (pair {fmt_bytes(nb + cb)})"
             self.lbl_status.setToolTip(size_details(ob, nb))
         rts = self.run_stats["rts"]
         mean_rt = (sum(rts) / len(rts)) if rts else 0.0
@@ -1979,9 +2324,263 @@ class FlatFlacWindow(QMainWindow):
         else:
             subprocess.Popen(["xdg-open", str(self.last_out_dir)])
 
+    def _show_table_menu(self, pos):
+        row = self.table.rowAt(pos.y())
+        if row < 0 or row not in self._row_outputs:
+            return
+        main_p, corr_p = self._row_outputs[row]
+        menu = QMenu(self)
+        act = QAction(self.tr_s("ds_send_ctx"), self)
+        act.triggered.connect(lambda: self._open_pair_in_ds(main_p, corr_p))
+        menu.addAction(act)
+        menu.exec(self.table.viewport().mapToGlobal(pos))
+
+    def _open_pair_in_ds(self, main_p: str, corr_p: str):
+        self._switch_page(1)
+        self.btn_tab_ds.setChecked(True)
+        self.txt_ds_main.setText(main_p)
+        if corr_p:
+            self.txt_ds_corr.setText(corr_p)
+
+    # =========================================================================
+    # DualStream (--verify-pair & --restore)
+    # =========================================================================
+    def _ds_ext(self) -> str:
+        return ".wav" if self.btn_ds_fmt_wav.isChecked() else ".flac"
+
+    def _on_ds_paths_dropped(self, paths: list[Path]):
+        if self.ds_worker and self.ds_worker.isRunning():
+            return
+        main = next((p for p in paths if p.is_file() and p.suffix.lower() == ".flac"), None)
+        corr = next((p for p in paths if p.is_file() and p.suffix.lower() == ".flatflacc"), None)
+        if main:
+            self.txt_ds_main.setText(str(main))
+            if corr:
+                self.txt_ds_corr.setText(str(corr))
+        elif corr:
+            self._select_ds_sidecar(corr)
+
+    def _invalidate_ds_result(self):
+        self._last_ds_res = None
+        self._reset_ds_kpis()
+        self.lbl_ds_msg.clear()
+        self.last_restore_dir = None
+        self.btn_ds_open.setEnabled(False)
+
+    def _select_ds_sidecar(self, path: Path):
+        sibling = path.with_suffix(".flac")
+        self.txt_ds_main.setText(str(sibling) if sibling.is_file() else "")
+        self.txt_ds_corr.setText(str(path))
+
+    def _on_ds_main_changed(self, txt: str):
+        self._invalidate_ds_result()
+        raw = txt.strip()
+        p = Path(raw) if raw else None
+        if p and p.suffix.lower() == ".flatflacc":
+            self._select_ds_sidecar(p)
+            return
+        # A manual correction is only valid for the main file it was chosen for.
+        valid = p is not None and bool(p.name) and p.is_file()
+        cand = p.with_suffix(".flatflacc") if valid else None
+        self.txt_ds_corr.blockSignals(True)
+        self.txt_ds_corr.setText(str(cand) if cand and cand.is_file() else "")
+        self.txt_ds_corr.blockSignals(False)
+        cur_out = self.txt_ds_out.text().strip()
+        if not cur_out or cur_out == self._ds_auto_out:
+            self._ds_auto_out = str(p.with_name(p.stem + "_restored" + self._ds_ext())) if valid else ""
+            self.txt_ds_out.setText(self._ds_auto_out)
+
+    def _on_ds_corr_changed(self, txt: str):
+        self._invalidate_ds_result()
+        raw = txt.strip()
+        if raw and not self.txt_ds_main.text().strip():
+            p = Path(raw)
+            if p.suffix.lower() == ".flatflacc" and p.with_suffix(".flac").is_file():
+                self.txt_ds_main.setText(str(p.with_suffix(".flac")))
+
+    def _on_ds_fmt_changed(self, _idx: int):
+        cur_out = self.txt_ds_out.text().strip()
+        if cur_out and Path(cur_out).name:
+            p = Path(cur_out)
+            updated = str(p.with_suffix(self._ds_ext()))
+            if cur_out == self._ds_auto_out:
+                self._ds_auto_out = updated
+            self.txt_ds_out.setText(updated)
+
+    def _pick_ds_main(self):
+        f, _ = QFileDialog.getOpenFileName(self, self.tr_s("ds_main"), "", "FLAC (*.flac);;All (*)")
+        if f:
+            self.txt_ds_main.setText(f)
+
+    def _pick_ds_corr(self):
+        f, _ = QFileDialog.getOpenFileName(self, self.tr_s("ds_corr"), "", "FlatFLAC Correction (*.flatflacc);;All (*)")
+        if f:
+            self.txt_ds_corr.setText(f)
+
+    def _pick_ds_out(self):
+        cur = self.txt_ds_out.text().strip()
+        flt = "Uncompressed WAV (*.wav);;Lossless FLAC (*.flac)" if self.btn_ds_fmt_wav.isChecked() else "Lossless FLAC (*.flac);;Uncompressed WAV (*.wav)"
+        f, _ = QFileDialog.getSaveFileName(self, self.tr_s("ds_out"), cur, flt)
+        if f:
+            self.txt_ds_out.setText(f)
+            if Path(f).suffix.lower() == ".wav":
+                self.btn_ds_fmt_wav.setChecked(True)
+            else:
+                self.btn_ds_fmt_flac.setChecked(True)
+
+    def _set_ds_kpi(self, idx: int, val: str, sub: str, color: str = "#FFFFFF"):
+        _, lv, ls = self.ds_kpi_cards[idx]
+        lv.setText(val)
+        lv.setStyleSheet(f"color: {color};")
+        ls.setText(sub)
+
+    def _reset_ds_kpis(self):
+        for i in range(3):
+            self._set_ds_kpi(i, "—", " ", color="#FFFFFF")
+
+    def _set_ds_busy(self, busy: bool):
+        for w in (self.txt_ds_main, self.txt_ds_corr, self.txt_ds_out,
+                  self.btn_ds_main, self.btn_ds_corr, self.btn_ds_out,
+                  self.btn_ds_fmt_flac, self.btn_ds_fmt_wav, self.chk_ds_force,
+                  self.btn_ds_verify, self.btn_ds_restore,
+                  self.btn_tab_enc, self.btn_tab_an):
+            w.setEnabled(not busy)
+        self.ds_prog.setVisible(busy)
+        self.ds_prog.setRange(0, 0 if busy else 1)
+
+    def _run_ds_verify(self):
+        if not self.cli_bin:
+            self.lbl_ds_msg.setText(self.tr_s("no_cli"))
+            return
+        main_p = self.txt_ds_main.text().strip()
+        if not main_p:
+            self.lbl_ds_msg.setText(self.tr_s("ds_need_main"))
+            return
+        if not Path(main_p).is_file():
+            self.lbl_ds_msg.setText(self.tr_s("ds_missing_main"))
+            return
+        cmd = [str(self.cli_bin), "--verify-pair", main_p, "--json"]
+        corr_p = self.txt_ds_corr.text().strip()
+        if corr_p:
+            cmd += ["--correction", corr_p]
+        self._start_ds_worker(cmd, "verify_pair")
+
+    def _run_ds_restore(self):
+        if not self.cli_bin:
+            self.lbl_ds_msg.setText(self.tr_s("no_cli"))
+            return
+        main_p = self.txt_ds_main.text().strip()
+        out_p = self.txt_ds_out.text().strip()
+        if not main_p:
+            self.lbl_ds_msg.setText(self.tr_s("ds_need_main"))
+            return
+        if not Path(main_p).is_file():
+            self.lbl_ds_msg.setText(self.tr_s("ds_missing_main"))
+            return
+        if not out_p:
+            self.lbl_ds_msg.setText(self.tr_s("ds_need_out"))
+            return
+        cmd = [str(self.cli_bin), "--restore", main_p, "-o", out_p, "--json"]
+        corr_p = self.txt_ds_corr.text().strip()
+        if corr_p:
+            cmd += ["--correction", corr_p]
+        if self.chk_ds_force.isChecked():
+            cmd.append("--force")
+        self._start_ds_worker(cmd, "restore")
+
+    def _start_ds_worker(self, cmd: list[str], mode_hint: str):
+        self._last_ds_res = None
+        self._ds_mode_hint = mode_hint
+        self._reset_ds_kpis()
+        self._set_ds_busy(True)
+        self.lbl_ds_msg.setText(self.tr_s("ds_running"))
+        self.ds_worker = AnalyzeWorker(cmd)
+        self.ds_worker.finished_json.connect(self._on_ds_done)
+        self.ds_worker.start()
+
+    def _on_ds_done(self, res: dict):
+        self._set_ds_busy(False)
+        if "mode" not in res and hasattr(self, "_ds_mode_hint"):
+            res = dict(res, mode=self._ds_mode_hint)
+        self._last_ds_res = res
+        self._render_ds_result(res)
+
+    def _render_ds_result(self, res: dict):
+        t = self.tr_s
+        ok = (res.get("status") == "ok")
+        mode = res.get("mode", "")
+        if not ok:
+            self._reset_ds_kpis()
+            err = res.get("error", t("ds_fail"))
+            self.lbl_ds_msg.setText(err)
+            self._set_ds_kpi(0, t("ds_fail_restore" if mode == "restore" else "ds_fail"), err, color="#F43F5E")
+            return
+        if mode == "verify_pair":
+            self.lbl_ds_msg.setText(t("ds_ver_msg").format(
+                ch=res.get("channels"), bits=res.get("bits"), sr=res.get("sample_rate"),
+                dur=res.get("duration_s", 0.0), ms=res.get("total_ms", 0.0)
+            ))
+            sub0 = t("ds_zero_yes") if res.get("is_zero_residual") else t("ds_zero_no").format(err=res.get("max_abs_err", 0))
+            self._set_ds_kpi(0, t("ds_pass"), sub0, color="#22C55E")
+            self._set_ds_kpi(1, fmt_bytes(int(res.get("pair_bytes", 0))),
+                             t("ds_pair_sub").format(main=fmt_bytes(int(res.get("main_bytes", 0))),
+                                                     corr=fmt_bytes(int(res.get("corr_bytes", 0)))))
+            self._set_ds_kpi(2, t("ds_md5_ok"),
+                             t("ds_md5_orig").format(orig=res.get("orig_pcm_md5", "")[:16] + "…") + "\n" +
+                             t("ds_md5_base").format(base=res.get("base_pcm_md5", "")[:16] + "…"),
+                             color="#22D3EE")
+        elif mode == "restore":
+            out_p = Path(res.get("output", ""))
+            self.last_restore_dir = out_p.parent if out_p.parent.exists() else None
+            self.btn_ds_open.setEnabled(self.last_restore_dir is not None)
+            fmt = str(res.get("format", "flac")).upper()
+            self.lbl_ds_msg.setText(t("ds_rest_msg").format(
+                fmt=fmt, name=out_p.name, sec=res.get("total_s", 0.0), rt=res.get("restore_rt", 0.0)
+            ))
+            self._set_ds_kpi(0, t("ds_restored"), t("ds_rest_sub").format(fmt=fmt, rt=res.get("restore_rt", 0.0)), color="#22C55E")
+            corr_lbl = ("校正文件 " if self.lang == "zh" else "Sidecar ") + fmt_bytes(int(res.get("corr_bytes", 0)))
+            self._set_ds_kpi(1, fmt_bytes(int(res.get("out_bytes", 0))), corr_lbl)
+            self._set_ds_kpi(2, t("ds_md5_ok"),
+                             t("ds_md5_orig").format(orig=res.get("orig_pcm_md5", "")) + "\nSHA-256: " + res.get("orig_pcm_id", "")[:18] + "…",
+                             color="#22D3EE")
+
+    def _open_restore_dir(self):
+        if not self.last_restore_dir or not self.last_restore_dir.exists():
+            return
+        if os.name == "nt":
+            os.startfile(str(self.last_restore_dir))
+        elif platform.system() == "Darwin":
+            subprocess.Popen(["open", str(self.last_restore_dir)])
+        else:
+            subprocess.Popen(["xdg-open", str(self.last_restore_dir)])
+
     # =========================================================================
     # Analyze (--analyze AVX2 Comparator)
     # =========================================================================
+    def _on_an_paths_dropped(self, paths: list[Path]):
+        if self.an_worker and self.an_worker.isRunning():
+            return
+        files = [p for p in paths if p.is_file() and p.suffix.lower() in AUDIO_EXTS]
+        if len(files) >= 2:
+            self.txt_an_enc.setText(str(files[0]))
+            self.txt_an_ref.setText(str(files[1]))
+        elif len(files) == 1:
+            if not self.txt_an_enc.text().strip():
+                self.txt_an_enc.setText(str(files[0]))
+            else:
+                self.txt_an_ref.setText(str(files[0]))
+
+    def _reset_an_kpis(self):
+        for i in range(6):
+            self._set_kpi(i, "—", " ", color="#FFFFFF")
+
+    def _set_an_busy(self, busy: bool):
+        for w in (self.txt_an_enc, self.txt_an_ref, self.btn_an_enc, self.btn_an_ref,
+                  self.btn_an_run, self.btn_tab_enc, self.btn_tab_ds):
+            w.setEnabled(not busy)
+        self.an_prog.setVisible(busy)
+        self.an_prog.setRange(0, 0 if busy else 1)
+
     def _pick_an_file(self, target: QLineEdit):
         f, _ = QFileDialog.getOpenFileName(self, self.tr_s("an_pick"), "", "Audio (*.flac *.wav *.aiff *.aif);;All (*)")
         if f:
@@ -1994,8 +2593,14 @@ class FlatFlacWindow(QMainWindow):
         enc = self.txt_an_enc.text().strip()
         ref = self.txt_an_ref.text().strip()
         if not enc or not ref:
+            self.lbl_an_err.setText(self.tr_s("an_need_files"))
             return
-        self.btn_an_run.setEnabled(False)
+        if not Path(enc).is_file() or not Path(ref).is_file():
+            self.lbl_an_err.setText(self.tr_s("an_missing_file"))
+            return
+        self._last_an_res = None
+        self._reset_an_kpis()
+        self._set_an_busy(True)
         self.lbl_an_err.setText(self.tr_s("an_running"))
         cmd = [str(self.cli_bin), enc, "--analyze", ref, "--json"]
         self.an_worker = AnalyzeWorker(cmd)
@@ -2003,18 +2608,25 @@ class FlatFlacWindow(QMainWindow):
         self.an_worker.start()
 
     def _on_analyze_done(self, res: dict):
-        self.btn_an_run.setEnabled(True)
+        self._set_an_busy(False)
+        self._last_an_res = res
+        self._render_an_result(res)
+
+    def _render_an_result(self, res: dict):
         if res.get("status") != "ok":
+            self._reset_an_kpis()
             self.lbl_an_err.setText(res.get("error", "Analyze failed"))
             return
         self.lbl_an_err.setText(f"{res.get('channels')}ch · {res.get('bits')}-bit / {res.get('sample_rate')} Hz · {res.get('duration_s', 0):.1f}s")
         self._set_kpi(0, f"{res['snr_db']:.2f} dB", f"D = {res['weighted_d']:.3e}")
         self._set_kpi(1, f"{res['p01_db']:.2f} dB", f"P10 {res['p10_db']:.2f} · Worst {res['worst512_db']:.1f} dB")
-        self._set_kpi(2, f"{res['seg_snr_db']:.2f} dB", "Exact" if res.get("exact") else "512-sample active")
+        exact_txt = ("逐样本无损" if self.lang == "zh" else "Exact") if res.get("exact") else ("512 样本活跃段" if self.lang == "zh" else "512-sample active")
+        self._set_kpi(2, f"{res['seg_snr_db']:.2f} dB", exact_txt)
         self._set_kpi(3, f"-{res['savings_pct']:.1f}%", f"{res['input_kbps']:.1f}k vs {res['ref_kbps']:.1f}k")
         clips, tv = res.get("new_clips", 0), res.get("t_viol_samples", 0)
         safe_ok = (clips == 0 and tv == 0 and res.get("md5_ok", False))
-        self._set_kpi(4, "PASS ✓" if safe_ok else "FAIL", f"Clips {clips} · T_ijh {tv} · MD5 ✓",
+        pass_lbl = ("合规通过 ✓" if self.lang == "zh" else "PASS ✓") if safe_ok else ("合规失败" if self.lang == "zh" else "FAIL")
+        self._set_kpi(4, pass_lbl, f"Clips {clips} · T_ijh {tv} · MD5 ✓",
                       color="#22C55E" if safe_ok else "#F43F5E")
         self._set_kpi(5, f"{res['audit_ms']:.1f} ms", f"{res['audit_rt']:.0f}× RT (total {res['total_ms']:.0f} ms)")
 
@@ -2049,7 +2661,7 @@ def main():
         def snap():
             # Populate realistic demo data if empty so visual layout can be inspected
             win.grab().save(out_enc)
-            win._switch_page(1)
+            win._switch_page(2)
             win.btn_tab_an.setChecked(True)
             win._set_kpi(0, "55.00 dB", "D = 3.458e-02")
             win._set_kpi(1, "46.50 dB", "P10 51.42 · Worst 42.1 dB")

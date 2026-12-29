@@ -5,8 +5,15 @@
  *   - Vulkan 1.1 Multi-Blocksize SPIR-V (embedded, dynamically loads vulkan-1.dll / libvulkan.so.1)
  *   - OpenCL 1.2 Multi-Blocksize (embedded, dynamically loads OpenCL.dll / libOpenCL.so.1)
  */
+#ifndef _WIN32
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#endif
+
 #include "flatflac_engine.h"
 #include "flatflac_io.h"
+#include "dualstream.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -25,7 +32,7 @@
 #include <unistd.h>
 #endif
 
-#define FLATFLAC_VERSION "1.4.0"
+#define FLATFLAC_VERSION "1.4.1"
 
 /* =========================================================================
  * CLI Options & Help
@@ -35,6 +42,11 @@ typedef struct {
     char *output_path;
     char *analyze_ref;     /* --analyze <ref_file>: fast AVX2 comparator mode */
     char *libflac_path;    /* optional --libflac <path> override */
+
+    int dualstream;        /* --dualstream: also write reversible .flatflacc sidecar */
+    char *correction_path; /* --correction <path>: explicit .flatflacc path */
+    char *verify_pair_main;/* --verify-pair <main.flac>: verify main + .flatflacc pair */
+    char *restore_main;    /* --restore <main.flac>: restore bit-exact lossless FLAC/WAV */
 
     int mode;              /* 0=bitrate, 2=snr */
     int mode_set;
@@ -72,6 +84,9 @@ static void print_help(FILE *f) {
         "Hardware Backends: CPU AVX2+FMA3 | Vulkan 1.1 SPIR-V (embedded) | OpenCL 1.2 (embedded)\n\n"
         "Usage:\n"
         "  flatflac <input> -o <output> [options]\n"
+        "  flatflac <input> -o <output.flac> --dualstream [options]\n"
+        "  flatflac --verify-pair <main.flac> [--correction <side.flatflacc>] [--json]\n"
+        "  flatflac --restore <main.flac> [--correction <side.flatflacc>] -o <out.flac|out.wav> [-f] [--json]\n"
         "  flatflac <in_dir> -o <out_dir> --recursive [-j N] [options]\n"
         "  ffmpeg -i in.m4a -f flac - | flatflac - --auto balanced -o out.flac\n"
         "  flatflac <encoded.flac> --analyze <reference.flac> [--json]\n\n"
@@ -88,17 +103,23 @@ static void print_help(FILE *f) {
         "  --device <idx>         GPU device index (default: 0)\n"
         "  --list-devices         Print detected CPU/Vulkan/OpenCL hardware as JSON and exit\n"
         "  -w, --workers <N>      Total CPU worker budget, shared by concurrent files (default: up to 8)\n\n"
+        "DualStream Reversible Sidecar (default: OFF):\n"
+        "  --dualstream           Emit standard lossy .flac + reversible .flatflacc sidecar\n"
+        "                         (main file stays byte-exact; requires both files for lossless restore)\n"
+        "  --correction <path>    Explicit .flatflacc sidecar path (default: <main_stem>.flatflacc)\n"
+        "  --verify-pair <main>   Verify main .flac + .flatflacc (CRC-32 + SHA-256 + RFC 1321 MD5)\n"
+        "  --restore <main>       Restore bit-exact lossless .flac (inherits tags/art) or .wav (-o)\n\n"
         "Batch, I/O & Safety:\n"
         "  -o, --output <path>    Output file, directory, or '-' for stdout\n"
         "  -r, --recursive        Recursively process directory preserving folder tree\n"
         "  -j, --jobs <N>         Concurrent files, capped by --workers (default: 1)\n"
-        "  --in-place             Atomically replace source file(s)\n"
-        "  --skip-existing        Skip when output file already exists\n"
+        "  --in-place             Atomically replace source file(s) (incompatible with --dualstream)\n"
+        "  --skip-existing        Skip when output file (or DualStream pair target) already exists\n"
         "  --keep-smaller         Keep original FLAC byte-exact if output is not smaller\n"
         "  --verify               In-process libFLAC CRC/MD5 decode + multi-threaded AVX2 audit\n"
         "  --analyze <ref>        Standalone multi-threaded AVX2+FMA3 distortion/T-bound auditor\n"
         "  --dry-run              Validate inputs without encoding or writing\n"
-        "  --force                Overwrite existing outputs & bypass recompression guard\n"
+        "  -f, --force            Bypass recompression guard. DualStream never overwrites a pair\n"
         "  --no-metadata          Do not copy VORBIS_COMMENT / PICTURE / CUESHEET / APP blocks\n"
         "  --no-encoder-tag       Do not write ENCODER tag\n\n"
         "Logging & Diagnostics:\n"
@@ -200,6 +221,7 @@ static void fprint_json_str(FILE *f, const char *s) {
 }
 
 static int has_supported_audio_ext(const char *path) {
+    if (ffds_is_corr_ext(path)) return 0;
     const char *dot = strrchr(path, '.');
     if (!dot) return 0;
     char ext[16];
@@ -416,6 +438,332 @@ static int run_analyze_mode(const CliOpts *opt) {
 }
 
 /* =========================================================================
+ * DualStream Pair Verifier (--verify-pair <main.flac> [--correction <side>])
+ * ========================================================================= */
+static int run_verify_pair_mode(const CliOpts *opt) {
+    double t0 = ff_now_sec();
+    const char *main_path = opt->verify_pair_main;
+    char *corr_owned = NULL;
+    const char *corr_path = opt->correction_path;
+    if (!corr_path || !corr_path[0]) {
+        corr_owned = ffds_default_corr_path(main_path);
+        if (!corr_owned) return 4;
+        corr_path = corr_owned;
+    }
+
+    char err[512] = {0};
+    AudioInput base_y = {0};
+    int rc_rd = ff_read_audio(main_path, &base_y, err, sizeof(err));
+    if (rc_rd != 0 || !base_y.is_flac_source) {
+        if (rc_rd == 0) { snprintf(err, sizeof(err), "Main file is not a valid FLAC stream: %s", main_path); rc_rd = 2; }
+        if (opt->json_out) {
+            printf("{\"status\":\"error\",\"mode\":\"verify_pair\",\"code\":%d,\"main\":", rc_rd);
+            fprint_json_str(stdout, main_path);
+            printf(",\"correction\":"); fprint_json_str(stdout, corr_path);
+            printf(",\"error\":"); fprint_json_str(stdout, err); printf("}\n");
+        } else {
+            fprintf(stderr, "flatflac --verify-pair: %s\n", err);
+        }
+        ff_audio_free(&base_y);
+        free(corr_owned);
+        return rc_rd;
+    }
+
+    uint8_t *corr_buf = NULL;
+    size_t corr_len = 0;
+    if (ff_read_whole_file(corr_path, &corr_buf, &corr_len) != 0 || !corr_buf) {
+        snprintf(err, sizeof(err), "Cannot read correction file: %s", corr_path);
+        if (opt->json_out) {
+            printf("{\"status\":\"error\",\"mode\":\"verify_pair\",\"code\":4,\"main\":");
+            fprint_json_str(stdout, main_path);
+            printf(",\"correction\":"); fprint_json_str(stdout, corr_path);
+            printf(",\"error\":"); fprint_json_str(stdout, err); printf("}\n");
+        } else {
+            fprintf(stderr, "flatflac --verify-pair: %s\n", err);
+        }
+        ff_audio_free(&base_y);
+        free(corr_owned);
+        return 4;
+    }
+
+    FfdsVerifyResult vres = {0};
+    int rc_v = ffds_decode_and_verify(&base_y, corr_buf, corr_len, NULL, &vres);
+    double tot_ms = (ff_now_sec() - t0) * 1000.0;
+    double dur_s = (base_y.sample_rate > 0) ? ((double)base_y.frames / (double)base_y.sample_rate) : 0.0;
+    uint64_t pair_bytes = (uint64_t)base_y.orig_bytes + (uint64_t)corr_len;
+
+    if (opt->json_out) {
+        printf("{\"status\":\"%s\",\"mode\":\"verify_pair\",\"code\":%d,\"main\":",
+               vres.ok ? "ok" : "error", vres.ok ? 0 : 3);
+        fprint_json_str(stdout, main_path);
+        printf(",\"correction\":"); fprint_json_str(stdout, corr_path);
+        printf(",\"duration_s\":%.3f,\"sample_rate\":%d,\"bits\":%d,\"channels\":%d,\"frames\":%d,"
+               "\"main_bytes\":%lld,\"corr_bytes\":%zu,\"pair_bytes\":%llu,"
+               "\"base_match\":%s,\"base_md5_match\":%s,\"orig_match\":%s,\"orig_md5_match\":%s,"
+               "\"is_zero_residual\":%s,\"max_abs_err\":%d,\"error_code\":%d,"
+               "\"base_pcm_id\":",
+               dur_s, base_y.sample_rate, base_y.bits, base_y.channels, base_y.frames,
+               (long long)base_y.orig_bytes, corr_len, (unsigned long long)pair_bytes,
+               vres.base_match ? "true" : "false", vres.base_md5_match ? "true" : "false",
+               vres.orig_match ? "true" : "false", vres.orig_md5_match ? "true" : "false",
+               vres.is_zero_residual ? "true" : "false", vres.max_abs_err, vres.error_code);
+        fprint_json_str(stdout, vres.base_pcm_id_hex);
+        printf(",\"orig_pcm_id\":"); fprint_json_str(stdout, vres.orig_pcm_id_hex);
+        printf(",\"base_pcm_md5\":"); fprint_json_str(stdout, vres.base_pcm_md5_hex);
+        printf(",\"orig_pcm_md5\":"); fprint_json_str(stdout, vres.orig_pcm_md5_hex);
+        printf(",\"total_ms\":%.2f", tot_ms);
+        if (!vres.ok) {
+            printf(",\"error\":"); fprint_json_str(stdout, vres.error_msg);
+        }
+        printf("}\n");
+    } else if (vres.ok) {
+        if (!opt->quiet) {
+            printf("FlatFLAC DualStream Verify: PASS (%.1f ms)\n", tot_ms);
+            printf("  Main       : %s (%lld B)\n", main_path, (long long)base_y.orig_bytes);
+            printf("  Correction : %s (%zu B, pair=%llu B, zero_residual=%s, max_abs_err=%d)\n",
+                   corr_path, corr_len, (unsigned long long)pair_bytes,
+                   vres.is_zero_residual ? "yes" : "no", vres.max_abs_err);
+            printf("  Base MD5   : %s | SHA-256: %.16s...\n", vres.base_pcm_md5_hex, vres.base_pcm_id_hex);
+            printf("  Orig MD5   : %s | SHA-256: %.16s...\n", vres.orig_pcm_md5_hex, vres.orig_pcm_id_hex);
+        }
+    } else {
+        fprintf(stderr, "FlatFLAC DualStream Verify: FAIL (code=%d): %s\n", vres.error_code, vres.error_msg);
+    }
+
+    free(corr_buf);
+    ff_audio_free(&base_y);
+    free(corr_owned);
+    return (rc_v == FFDS_OK && vres.ok) ? 0 : 3;
+}
+
+/* =========================================================================
+ * DualStream Lossless Restorer (--restore <main.flac> [--correction] -o <out>)
+ * ========================================================================= */
+static int run_restore_mode(const CliOpts *opt) {
+    double t0 = ff_now_sec();
+    const char *main_path = opt->restore_main;
+    const char *out_path = opt->output_path;
+    if (!out_path || !out_path[0] || strcmp(out_path, "-") == 0) {
+        fprintf(stderr, "flatflac --restore: requires -o <output.flac|output.wav> (stdout '-' not supported)\n");
+        return 2;
+    }
+
+    char *corr_owned = NULL;
+    const char *corr_path = opt->correction_path;
+    if (!corr_path || !corr_path[0]) {
+        corr_owned = ffds_default_corr_path(main_path);
+        if (!corr_owned) return 4;
+        corr_path = corr_owned;
+    }
+
+    if (ff_same_file(out_path, main_path) || ff_same_file(out_path, corr_path)) {
+        fprintf(stderr, "flatflac --restore: output path must not overwrite main or correction input\n");
+        free(corr_owned);
+        return 2;
+    }
+    if (ff_file_exists(out_path)) {
+        if (opt->skip_existing) {
+            if (opt->json_out) {
+                printf("{\"status\":\"skipped\",\"mode\":\"restore\",\"reason\":\"exists\",\"output\":");
+                fprint_json_str(stdout, out_path); printf("}\n");
+            } else if (!opt->quiet) {
+                fprintf(stderr, "[SKIP] %s (output exists)\n", out_path);
+            }
+            free(corr_owned);
+            return 0;
+        }
+        if (!opt->force) {
+            if (opt->json_out) {
+                printf("{\"status\":\"error\",\"mode\":\"restore\",\"code\":2,\"output\":");
+                fprint_json_str(stdout, out_path);
+                printf(",\"error\":\"output exists (use -f/--force or --skip-existing)\"}\n");
+            } else {
+                fprintf(stderr, "flatflac --restore: output already exists: %s (use -f/--force or --skip-existing)\n", out_path);
+            }
+            free(corr_owned);
+            return 2;
+        }
+    }
+
+    char err[512] = {0};
+    AudioInput base_y = {0};
+    int rc_rd = ff_read_audio(main_path, &base_y, err, sizeof(err));
+    if (rc_rd != 0 || !base_y.is_flac_source) {
+        if (rc_rd == 0) { snprintf(err, sizeof(err), "Main file is not a valid FLAC stream: %s", main_path); rc_rd = 2; }
+        if (opt->json_out) {
+            printf("{\"status\":\"error\",\"mode\":\"restore\",\"code\":%d,\"main\":", rc_rd);
+            fprint_json_str(stdout, main_path);
+            printf(",\"correction\":"); fprint_json_str(stdout, corr_path);
+            printf(",\"error\":"); fprint_json_str(stdout, err); printf("}\n");
+        } else {
+            fprintf(stderr, "flatflac --restore: %s\n", err);
+        }
+        ff_audio_free(&base_y);
+        free(corr_owned);
+        return rc_rd;
+    }
+
+    uint8_t *corr_buf = NULL;
+    size_t corr_len = 0;
+    if (ff_read_whole_file(corr_path, &corr_buf, &corr_len) != 0 || !corr_buf) {
+        snprintf(err, sizeof(err), "Cannot read correction file: %s", corr_path);
+        if (opt->json_out) {
+            printf("{\"status\":\"error\",\"mode\":\"restore\",\"code\":4,\"main\":");
+            fprint_json_str(stdout, main_path);
+            printf(",\"correction\":"); fprint_json_str(stdout, corr_path);
+            printf(",\"error\":"); fprint_json_str(stdout, err); printf("}\n");
+        } else {
+            fprintf(stderr, "flatflac --restore: %s\n", err);
+        }
+        ff_audio_free(&base_y);
+        free(corr_owned);
+        return 4;
+    }
+
+    int32_t *recon_pcm = NULL;
+    FfdsVerifyResult vres = {0};
+    int rc_v = ffds_decode_and_verify(&base_y, corr_buf, corr_len, &recon_pcm, &vres);
+    free(corr_buf);
+    if (rc_v != FFDS_OK || !vres.ok || !recon_pcm) {
+        free(recon_pcm);
+        if (opt->json_out) {
+            printf("{\"status\":\"error\",\"mode\":\"restore\",\"code\":3,\"error_code\":%d,\"main\":", vres.error_code);
+            fprint_json_str(stdout, main_path);
+            printf(",\"correction\":"); fprint_json_str(stdout, corr_path);
+            printf(",\"error\":"); fprint_json_str(stdout, vres.error_msg); printf("}\n");
+        } else {
+            fprintf(stderr, "flatflac --restore: verification FAILED (code=%d): %s\n", vres.error_code, vres.error_msg);
+        }
+        ff_audio_free(&base_y);
+        free(corr_owned);
+        return 3;
+    }
+
+    AudioInput recon_a = {0};
+    recon_a.pcm = recon_pcm;
+    recon_a.frames = base_y.frames;
+    recon_a.sample_rate = base_y.sample_rate;
+    recon_a.bits = base_y.bits;
+    recon_a.channels = base_y.channels;
+
+    int is_wav = ffds_is_wav_ext(out_path);
+    uint8_t *out_buf = NULL;
+    size_t out_len = 0;
+    int rc_enc = 0;
+
+    if (is_wav) {
+        rc_enc = ffds_encode_wav(&recon_a, &out_buf, &out_len, err, sizeof(err));
+        if (rc_enc == 0) {
+            /* Check the actual serialized PCM, excluding optional RIFF padding. */
+            uint8_t chk_md5[16];
+            size_t bytes = (size_t)recon_a.frames * recon_a.channels * (recon_a.bits / 8);
+            if (out_len != 44 + bytes + (bytes & 1)) {
+                snprintf(err, sizeof(err), "Restored WAV length mismatch");
+                rc_enc = 3;
+            } else {
+                ff_md5_bytes(out_buf + 44, bytes, chk_md5);
+            }
+            if (!rc_enc && memcmp(chk_md5, vres.orig_pcm_md5, 16) != 0) {
+                snprintf(err, sizeof(err), "Restored WAV MD5 self-check failed");
+                rc_enc = 3;
+            }
+        }
+    } else {
+        uint8_t *raw_flac = NULL, *st_buf = NULL;
+        size_t raw_len = 0, st_len = 0;
+        rc_enc = ff_lossless_pcm_with_seek(&recon_a, &raw_flac, &raw_len, &st_buf, &st_len);
+        if (rc_enc != 0 || !raw_flac) {
+            snprintf(err, sizeof(err), "Failed to encode restored lossless FLAC (rc=%d)", rc_enc);
+            rc_enc = 3;
+        } else {
+            char enc_tag[128] = {0};
+            if (opt->write_encoder_tag) {
+                snprintf(enc_tag, sizeof(enc_tag), "FlatFLAC %s (restored-lossless)", FLATFLAC_VERSION);
+            }
+            out_buf = ff_inject_metadata(raw_flac, raw_len, &base_y.meta,
+                                         opt->copy_metadata, opt->write_encoder_tag ? enc_tag : NULL,
+                                         st_buf, st_len, &out_len);
+            free(st_buf);
+            if (!out_buf) { out_buf = raw_flac; out_len = raw_len; }
+            else free(raw_flac);
+
+            /* Independent libFLAC CRC/MD5 decode + exact PCM & STREAMINFO MD5 check before commit */
+            DecodeAudit rau = {0};
+            int rc_chk = ff_verify_and_score_flac(out_buf, out_len, recon_pcm, recon_a.frames,
+                                                  recon_a.channels, recon_a.bits, opt->workers, &rau);
+            int si_md5_ok = (out_len >= 42 && memcmp(out_buf + 26, vres.orig_pcm_md5, 16) == 0);
+            if (rc_chk != 0 || !rau.ok || !rau.md5_ok || !rau.exact || !si_md5_ok) {
+                snprintf(err, sizeof(err), "Restored lossless FLAC round-trip verification failed (rc=%d md5=%d exact=%d si_md5=%d)",
+                         rc_chk, rau.md5_ok, rau.exact, si_md5_ok);
+                rc_enc = 3;
+            }
+        }
+    }
+
+    if (rc_enc != 0) {
+        free(out_buf);
+        free(recon_pcm);
+        if (opt->json_out) {
+            printf("{\"status\":\"error\",\"mode\":\"restore\",\"code\":%d,\"output\":", rc_enc);
+            fprint_json_str(stdout, out_path);
+            printf(",\"error\":"); fprint_json_str(stdout, err); printf("}\n");
+        } else {
+            fprintf(stderr, "flatflac --restore: %s\n", err);
+        }
+        ff_audio_free(&base_y);
+        free(corr_owned);
+        return rc_enc;
+    }
+
+    int rc_wr = 0;
+    if (ff_ensure_parent_dir(out_path) != 0) {
+        snprintf(err, sizeof(err), "Cannot create parent directory for %s", out_path);
+        rc_wr = 4;
+    } else {
+        rc_wr = ff_write_file_atomic(out_path, out_buf, out_len, opt->force, err, sizeof(err));
+    }
+
+    double tot_s = ff_now_sec() - t0;
+    double dur_s = (base_y.sample_rate > 0) ? ((double)base_y.frames / (double)base_y.sample_rate) : 0.0;
+    double rt = (tot_s > 0.0) ? (dur_s / tot_s) : 0.0;
+
+    if (rc_wr != 0) {
+        if (opt->json_out) {
+            printf("{\"status\":\"error\",\"mode\":\"restore\",\"code\":4,\"output\":");
+            fprint_json_str(stdout, out_path);
+            printf(",\"error\":"); fprint_json_str(stdout, err); printf("}\n");
+        } else {
+            fprintf(stderr, "flatflac --restore: failed to write %s: %s\n", out_path, err);
+        }
+    } else if (opt->json_out) {
+        printf("{\"status\":\"ok\",\"mode\":\"restore\",\"format\":\"%s\",\"main\":", is_wav ? "wav" : "flac");
+        fprint_json_str(stdout, main_path);
+        printf(",\"correction\":"); fprint_json_str(stdout, corr_path);
+        printf(",\"output\":"); fprint_json_str(stdout, out_path);
+        printf(",\"duration_s\":%.3f,\"sample_rate\":%d,\"bits\":%d,\"channels\":%d,\"frames\":%d,"
+               "\"out_bytes\":%zu,\"corr_bytes\":%zu,\"restored_verified\":true,\"is_lossless\":true,"
+               "\"base_pcm_id\":",
+               dur_s, recon_a.sample_rate, recon_a.bits, recon_a.channels, recon_a.frames,
+               out_len, corr_len);
+        fprint_json_str(stdout, vres.base_pcm_id_hex);
+        printf(",\"orig_pcm_id\":"); fprint_json_str(stdout, vres.orig_pcm_id_hex);
+        printf(",\"base_pcm_md5\":"); fprint_json_str(stdout, vres.base_pcm_md5_hex);
+        printf(",\"orig_pcm_md5\":"); fprint_json_str(stdout, vres.orig_pcm_md5_hex);
+        printf(",\"total_s\":%.3f,\"restore_rt\":%.2f}\n", tot_s, rt);
+    } else if (!opt->quiet) {
+        fprintf(stderr, "[RESTORE OK] %s + %s -> %s (%s, %.2f MiB, MD5=%s, %.2fs / %.1fx RT)\n",
+                main_path, corr_path, out_path, is_wav ? "WAV" : "FLAC",
+                (double)out_len / 1048576.0, vres.orig_pcm_md5_hex, tot_s, rt);
+    }
+
+    free(out_buf);
+    free(recon_pcm);
+    ff_audio_free(&base_y);
+    free(corr_owned);
+    return rc_wr;
+}
+
+/* =========================================================================
  * Single File Processing Pipeline
  * ========================================================================= */
 #ifdef _WIN32
@@ -435,31 +783,74 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
     int is_stdin  = (strcmp(in_path, "-") == 0);
     char err[512] = {0};
 
-    if (!is_stdout && !opt->in_place && !opt->dry_run && ff_file_exists(out_path)) {
+    char *corr_path = NULL;
+    if (opt->dualstream) {
+        if (is_stdout || opt->in_place) {
+            out_lock();
+            fprintf(stderr, "flatflac: --dualstream is incompatible with --in-place or stdout '-'\n");
+            out_unlock();
+            return 2;
+        }
+        if (opt->correction_path && opt->correction_path[0]) {
+            size_t cl = strlen(opt->correction_path) + 1;
+            corr_path = (char *)malloc(cl);
+            if (corr_path) memcpy(corr_path, opt->correction_path, cl);
+        } else {
+            corr_path = ffds_default_corr_path(out_path);
+        }
+        if (!corr_path) return 4;
+        if (!opt->dry_run && ff_same_file(out_path, corr_path)) {
+            out_lock();
+            fprintf(stderr, "flatflac: main and correction paths resolve to the same file\n");
+            out_unlock();
+            free(corr_path);
+            return 2;
+        }
+        if (!is_stdin && !opt->dry_run && ff_same_file(in_path, corr_path)) {
+            out_lock();
+            fprintf(stderr, "flatflac: refusing to overwrite input file with correction sidecar: %s\n", corr_path);
+            out_unlock();
+            free(corr_path);
+            return 2;
+        }
+    }
+
+    int target_exists = (!is_stdout && !opt->in_place && !opt->dry_run) &&
+                        (ff_file_exists(out_path) || (corr_path && ff_file_exists(corr_path)));
+    if (target_exists) {
         if (opt->skip_existing) {
             out_lock();
             if (opt->json_out) {
                 printf("{\"status\":\"skipped\",\"reason\":\"exists\",\"input\":");
                 fprint_json_str(stdout, in_path);
-                printf(",\"output\":"); fprint_json_str(stdout, out_path); printf("}\n");
+                printf(",\"output\":"); fprint_json_str(stdout, out_path);
+                if (corr_path) { printf(",\"correction\":"); fprint_json_str(stdout, corr_path); }
+                printf("}\n");
                 fflush(stdout);
             } else if (!opt->quiet) {
-                fprintf(stderr, "[SKIP] %s (output exists)\n", in_path);
+                fprintf(stderr, "[SKIP] %s (%s exists)\n", in_path, opt->dualstream ? "output pair target" : "output");
             }
             out_unlock();
+            free(corr_path);
             return 0;
         }
-        if (!opt->force) {
+        if (opt->dualstream || !opt->force) {
+            const char *message = opt->dualstream
+                ? "DualStream target exists (choose new names or --skip-existing)"
+                : "output exists (use -f/--force or --skip-existing)";
             out_lock();
             if (opt->json_out) {
                 printf("{\"status\":\"error\",\"code\":2,\"input\":");
                 fprint_json_str(stdout, in_path);
-                printf(",\"error\":\"output exists (use --force or --skip-existing)\"}\n");
+                printf(",\"error\":");
+                fprint_json_str(stdout, message);
+                printf("}\n");
                 fflush(stdout);
             } else {
-                fprintf(stderr, "flatflac: output already exists: %s (use --force or --skip-existing)\n", out_path);
+                fprintf(stderr, "flatflac: %s: %s\n", message, out_path);
             }
             out_unlock();
+            free(corr_path);
             return 2;
         }
     }
@@ -467,6 +858,7 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
         out_lock();
         fprintf(stderr, "flatflac: refusing to overwrite input file without --in-place: %s\n", in_path);
         out_unlock();
+        free(corr_path);
         return 2;
     }
 
@@ -483,6 +875,7 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
             fprintf(stderr, "flatflac: %s: %s\n", in_path, err);
         }
         out_unlock();
+        free(corr_path);
         return rc_rd;
     }
 
@@ -500,6 +893,7 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
         }
         out_unlock();
         ff_audio_free(&ain);
+        free(corr_path);
         return 2;
     }
 
@@ -510,15 +904,22 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
             printf("{\"status\":\"dry_run\",\"input\":");
             fprint_json_str(stdout, in_path);
             printf(",\"output\":"); fprint_json_str(stdout, out_path);
+            if (corr_path) { printf(",\"dualstream\":true,\"correction\":"); fprint_json_str(stdout, corr_path); }
             printf(",\"duration_s\":%.3f,\"sample_rate\":%d,\"bits\":%d,\"channels\":%d,\"orig_bytes\":%lld}\n",
                    dur_s, ain.sample_rate, ain.bits, ain.channels, (long long)ain.orig_bytes);
             fflush(stdout);
         } else if (!opt->quiet) {
-            fprintf(stderr, "[DRY-RUN] %s -> %s (%dch %db/%dHz, %.2fs)\n",
-                    in_path, out_path, ain.channels, ain.bits, ain.sample_rate, dur_s);
+            if (corr_path) {
+                fprintf(stderr, "[DRY-RUN] %s -> %s + %s (%dch %db/%dHz, %.2fs)\n",
+                        in_path, out_path, corr_path, ain.channels, ain.bits, ain.sample_rate, dur_s);
+            } else {
+                fprintf(stderr, "[DRY-RUN] %s -> %s (%dch %db/%dHz, %.2fs)\n",
+                        in_path, out_path, ain.channels, ain.bits, ain.sample_rate, dur_s);
+            }
         }
         out_unlock();
         ff_audio_free(&ain);
+        free(corr_path);
         return 0;
     }
 
@@ -561,6 +962,7 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
         }
         out_unlock();
         ff_audio_free(&ain);
+        free(corr_path);
         return rc_enc;
     }
 
@@ -624,7 +1026,7 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
     DecodeAudit au = {0};
     int verify_ran = 0;
     double verify_ms = 0.0;
-    if (opt->verify) {
+    if (opt->verify || opt->dualstream) {
         double tv0 = ff_now_sec();
         int rc_v = ff_verify_and_score_flac(final_buf, final_len, ain.pcm, ain.frames, ain.channels, ain.bits, per_file_workers, &au);
         verify_ms = (ff_now_sec() - tv0) * 1000.0;
@@ -645,13 +1047,72 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
             free(final_buf);
             ff_encode_result_free(&eres);
             ff_audio_free(&ain);
+            free(corr_path);
             return 3;
         }
     }
 
-    /* Atomic write or stdout stream */
+    /* Optional DualStream sidecar generation & mandatory self-verification (leaves final_buf byte-identical!) */
+    uint8_t *corr_buf = NULL;
+    size_t corr_len = 0;
+    FfdsVerifyResult ds_res = {0};
+    if (opt->dualstream) {
+        AudioInput base_y = {0};
+        int rc_db = decode_flac_mem(final_buf, final_len, &base_y, err, sizeof(err));
+        if (rc_db != 0) {
+            out_lock();
+            if (opt->json_out) {
+                printf("{\"status\":\"error\",\"code\":3,\"input\":");
+                fprint_json_str(stdout, in_path);
+                printf(",\"error\":\"DualStream base FLAC decode failed: %s\"}\n", err);
+                fflush(stdout);
+            } else {
+                fprintf(stderr, "flatflac: DualStream base FLAC decode failed for %s: %s\n", in_path, err);
+            }
+            out_unlock();
+            ff_audio_free(&base_y);
+            free(final_buf);
+            ff_encode_result_free(&eres);
+            ff_audio_free(&ain);
+            free(corr_path);
+            return 3;
+        }
+        int rc_ds = ffds_encode(&ain, &base_y, &corr_buf, &corr_len, &ds_res);
+        ff_audio_free(&base_y);
+        if (rc_ds != FFDS_OK || !ds_res.ok || !corr_buf) {
+            out_lock();
+            if (opt->json_out) {
+                printf("{\"status\":\"error\",\"code\":3,\"input\":");
+                fprint_json_str(stdout, in_path);
+                printf(",\"error\":"); fprint_json_str(stdout, ds_res.error_msg[0] ? ds_res.error_msg : "DualStream encode/self-verify failed");
+                printf("}\n");
+                fflush(stdout);
+            } else {
+                fprintf(stderr, "flatflac: DualStream encode/verify FAILED for %s (code=%d): %s\n",
+                        in_path, rc_ds, ds_res.error_msg);
+            }
+            out_unlock();
+            free(corr_buf);
+            free(final_buf);
+            ff_encode_result_free(&eres);
+            ff_audio_free(&ain);
+            free(corr_path);
+            return 3;
+        }
+    }
+
+    /* Atomic write or stdout stream (or safe pair commit for DualStream) */
     int rc_wr = 0;
-    if (is_stdout) {
+    if (opt->dualstream) {
+        if (ff_ensure_parent_dir(corr_path) != 0 || ff_ensure_parent_dir(out_path) != 0) {
+            snprintf(err, sizeof(err), "cannot create parent directory");
+            rc_wr = 4;
+        } else {
+            rc_wr = ffds_write_pair_safe(out_path, final_buf, final_len,
+                                         corr_path, corr_buf, corr_len,
+                                         err, sizeof(err));
+        }
+    } else if (is_stdout) {
 #ifdef _WIN32
         _setmode(_fileno(stdout), _O_BINARY);
 #endif
@@ -669,12 +1130,21 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
     }
     if (rc_wr != 0) {
         out_lock();
-        fprintf(stderr, "flatflac: failed to write %s: %s\n", out_path, err);
+        if (opt->json_out && !is_stdout) {
+            printf("{\"status\":\"error\",\"code\":%d,\"input\":", rc_wr);
+            fprint_json_str(stdout, in_path);
+            printf(",\"error\":"); fprint_json_str(stdout, err); printf("}\n");
+            fflush(stdout);
+        } else {
+            fprintf(stderr, "flatflac: failed to write %s: %s\n", out_path, err);
+        }
         out_unlock();
+        free(corr_buf);
         free(final_buf);
         ff_encode_result_free(&eres);
         ff_audio_free(&ain);
-        return 4;
+        free(corr_path);
+        return (rc_wr == 2) ? 2 : 4;
     }
 
     double tot_s = ff_now_sec() - t_all0;
@@ -717,6 +1187,18 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
                    au.snr_db, au.seg_snr_db, au.p01_db, au.p10_db, au.worst512_db, au.weighted_d,
                    au.new_clips, au.t_viol_samples, verify_ms, au.audit_ms);
         }
+        if (opt->dualstream) {
+            printf(",\"dualstream\":true,\"correction\":");
+            fprint_json_str(stdout, corr_path);
+            printf(",\"corr_bytes\":%zu,\"pair_bytes\":%zu,\"pair_verified\":true,"
+                   "\"is_zero_residual\":%s,\"max_abs_err\":%d,\"base_pcm_id\":",
+                   corr_len, final_len + corr_len,
+                   ds_res.is_zero_residual ? "true" : "false", ds_res.max_abs_err);
+            fprint_json_str(stdout, ds_res.base_pcm_id_hex);
+            printf(",\"orig_pcm_id\":"); fprint_json_str(stdout, ds_res.orig_pcm_id_hex);
+            printf(",\"base_pcm_md5\":"); fprint_json_str(stdout, ds_res.base_pcm_md5_hex);
+            printf(",\"orig_pcm_md5\":"); fprint_json_str(stdout, ds_res.orig_pcm_md5_hex);
+        }
         printf("}\n");
         fflush(stdout);
     } else if (!opt->quiet) {
@@ -732,13 +1214,19 @@ static int process_one_file(const CliOpts *opt, const char *in_path, const char 
             fprintf(stderr, " | VERIFY PASS SNR=%.2f dB P01=%.2f dB clips=0 Tviol=0 (%.0fms, avx2=%.1fms)",
                     au.snr_db, au.p01_db, verify_ms, au.audit_ms);
         }
+        if (opt->dualstream) {
+            fprintf(stderr, " | DS +%.2f MiB (.flatflacc, pair %.2f MiB, MD5+SHA256 OK)",
+                    (double)corr_len / 1048576.0, (double)(final_len + corr_len) / 1048576.0);
+        }
         fprintf(stderr, "\n");
     }
     out_unlock();
 
+    free(corr_buf);
     free(final_buf);
     ff_encode_result_free(&eres);
     ff_audio_free(&ain);
+    free(corr_path);
     return 0;
 }
 
@@ -871,6 +1359,17 @@ static int flatflac_main(int argc, char **argv) {
             opt.jobs = atoi(argv[i]);
             if (opt.jobs < 1) opt.jobs = 1;
             if (opt.jobs > 32) opt.jobs = 32;
+        } else if (strcmp(a, "--dualstream") == 0) {
+            opt.dualstream = 1;
+        } else if (strcmp(a, "--correction") == 0) {
+            if (++i >= argc) { fprintf(stderr, "flatflac: missing path for --correction\n"); return 2; }
+            opt.correction_path = argv[i];
+        } else if (strcmp(a, "--verify-pair") == 0) {
+            if (i + 1 < argc && argv[i + 1][0] != '-') opt.verify_pair_main = argv[++i];
+            else opt.verify_pair_main = (char *)"";
+        } else if (strcmp(a, "--restore") == 0) {
+            if (i + 1 < argc && argv[i + 1][0] != '-') opt.restore_main = argv[++i];
+            else opt.restore_main = (char *)"";
         } else if (strcmp(a, "--analyze") == 0) {
             if (++i >= argc) { fprintf(stderr, "flatflac: missing reference path for --analyze\n"); return 2; }
             opt.analyze_ref = argv[i];
@@ -889,7 +1388,7 @@ static int flatflac_main(int argc, char **argv) {
             opt.verify = 1;
         } else if (strcmp(a, "--dry-run") == 0) {
             opt.dry_run = 1;
-        } else if (strcmp(a, "--force") == 0) {
+        } else if (strcmp(a, "-f") == 0 || strcmp(a, "--force") == 0) {
             opt.force = 1;
         } else if (strcmp(a, "--no-metadata") == 0) {
             opt.copy_metadata = 0;
@@ -919,8 +1418,37 @@ static int flatflac_main(int argc, char **argv) {
         }
     }
 
-    if (!opt.input_path) {
+    /* Resolve positional main file for --verify-pair / --restore if given before the flag */
+    if (opt.verify_pair_main && !opt.verify_pair_main[0]) opt.verify_pair_main = opt.input_path;
+    if (opt.restore_main && !opt.restore_main[0]) opt.restore_main = opt.input_path;
+
+    int special_modes = (opt.analyze_ref != NULL) + (opt.verify_pair_main != NULL) + (opt.restore_main != NULL);
+    if (special_modes > 1) {
+        fprintf(stderr, "flatflac: --analyze, --verify-pair, and --restore are mutually exclusive\n");
+        return 2;
+    }
+    if (opt.dualstream && (opt.verify_pair_main || opt.restore_main || opt.analyze_ref)) {
+        fprintf(stderr, "flatflac: --dualstream is only valid when encoding\n");
+        return 2;
+    }
+    if (opt.correction_path && !opt.dualstream && !opt.verify_pair_main && !opt.restore_main) {
+        fprintf(stderr, "flatflac: --correction requires --dualstream, --verify-pair, or --restore\n");
+        return 2;
+    }
+    if (opt.dualstream && opt.in_place) {
+        fprintf(stderr, "flatflac: --dualstream cannot be combined with --in-place\n");
+        return 2;
+    }
+    if (opt.dualstream && opt.output_path && strcmp(opt.output_path, "-") == 0) {
+        fprintf(stderr, "flatflac: --dualstream cannot write to stdout '-'\n");
+        return 2;
+    }
+    if (!opt.verify_pair_main && !opt.restore_main && !opt.input_path) {
         fprintf(stderr, "flatflac: missing input file or directory (run with --help)\n");
+        return 2;
+    }
+    if ((opt.verify_pair_main && !opt.verify_pair_main[0]) || (opt.restore_main && !opt.restore_main[0])) {
+        fprintf(stderr, "flatflac: missing main FLAC path for --verify-pair / --restore\n");
         return 2;
     }
 
@@ -937,7 +1465,17 @@ static int flatflac_main(int argc, char **argv) {
         return 4;
     }
 
-    /* Standalone --analyze mode */
+    /* Standalone --verify-pair / --restore / --analyze modes */
+    if (opt.verify_pair_main) {
+        int rc = run_verify_pair_mode(&opt);
+        ff_engine_global_shutdown();
+        return rc;
+    }
+    if (opt.restore_main) {
+        int rc = run_restore_mode(&opt);
+        ff_engine_global_shutdown();
+        return rc;
+    }
     if (opt.analyze_ref) {
         int rc = run_analyze_mode(&opt);
         ff_engine_global_shutdown();
@@ -948,6 +1486,11 @@ static int flatflac_main(int argc, char **argv) {
     int is_stdin = (strcmp(opt.input_path, "-") == 0);
     int is_dir = (!is_stdin && ff_is_directory(opt.input_path));
     if (is_dir) {
+        if (opt.dualstream && opt.correction_path) {
+            fprintf(stderr, "flatflac: --correction cannot be set to a single file path in directory batch mode\n");
+            ff_engine_global_shutdown();
+            return 2;
+        }
         if (!opt.in_place && (!opt.output_path || strcmp(opt.output_path, "-") == 0)) {
             fprintf(stderr, "flatflac: directory input requires -o <out_dir> or --in-place\n");
             ff_engine_global_shutdown();

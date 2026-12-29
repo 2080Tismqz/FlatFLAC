@@ -2,30 +2,30 @@
   <img src="docs/assets/icon.png" alt="FlatFLAC" width="52" align="left" style="margin-right: 14px;" />
   <strong>FlatFLAC</strong><br/>
   <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="README.ja.md">日本語</a><br/>
-  <a href="https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0"><strong>v1.4.0 原生 C11 CLI + 独立桌面 GUI</strong></a> · Windows x64 / Linux x86_64
+  <a href="https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.1"><strong>v1.4.1 原生 C11 CLI + 独立桌面 GUI</strong></a> · Windows x64 / Linux x86_64
 </p>
 
 <br clear="left"/>
 
-**FlatFLAC** 是一款有损 PCM 预处理器，可将音频压成体积更小的 **100% 标准 FLAC（RFC 9639）** 文件，任何现有 FLAC 播放器都能直接解码——典型码率 **400–600 kbps**（相比无损 FLAC 约省 50%–70% 空间），具备确定性单样本误差上限、零心理声学染色，以及纯 C11 高速执行引擎（**AVX2 / Vulkan / OpenCL**）。
+FlatFLAC 是有损 PCM 预处理器，输出任何现有播放器都能直接解码的标准 FLAC（RFC 9639）文件。典型码率 400-600 kbps（比无损 FLAC 省约 50%-70%），具备确定性单样本误差上限、平坦量化（无噪声整形）、可选可逆 DualStream（`.flatflacc`），以及纯 C11 AVX2 / Vulkan / OpenCL 后端。
 
-> **有损处理——请务必保留原始无损母带。**
+> 默认有损处理。请保留无损源文件，或开启 `--dualstream` 并同时保留 `.flac` 和 `.flatflacc`。
 
-[发行版下载 (v1.4.0)](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0) · [在线 ABX 盲测](https://2080tismqz.github.io/FlatFLAC/) · [GUI 使用说明](cli/GUI.zh-CN.md) · [CLI 规格书](docs/CLI_SPEC_v1.4.zh-CN.md) · [设计笔记](docs/DESIGN_NOTES.zh-CN.md) · [更新日志](CHANGELOG.md)
+[发行版下载 (v1.4.1)](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.1) · [在线 ABX 盲测](https://2080tismqz.github.io/FlatFLAC/) · [GUI 使用说明](cli/GUI.zh-CN.md) · [CLI 规格书](docs/CLI_SPEC_v1.4.zh-CN.md) · [双流格式规范](docs/DUALSTREAM_FORMAT.zh-CN.md) · [设计笔记](docs/DESIGN_NOTES.zh-CN.md) · [更新日志](CHANGELOG.md)
 
 ---
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.0) 按平台下载对应包：
+从 [GitHub Releases](https://github.com/2080Tismqz/FlatFLAC/releases/tag/v1.4.1) 按平台下载对应包：
 
 | 平台 | 文件包 | 体积 | 说明 |
 |---|---|---:|---|
-| Windows x64（GUI + CLI） | `flatflac-1.4.0-win64-standalone.zip` | 22.9 MiB | 绿色独立包（含 `FlatFLAC-GUI.exe` 与 `flatflac.exe`），无需安装 Python / Qt |
-| Windows x64（仅 CLI） | `flatflac-1.4.0-win64-cli.zip` | 0.4 MiB | 原生 `flatflac.exe` + `libFLAC.dll` |
-| Debian / Ubuntu（GUI + CLI） | `flatflac-desktop_1.4.0-1_amd64.deb` | 0.15 MiB | `sudo apt install ./flatflac-desktop_1.4.0-1_amd64.deb` |
-| Debian / Ubuntu（仅 CLI） | `flatflac_1.4.0-1_amd64.deb` | 0.12 MiB | 服务器无头版，无 X11 / Qt / Vulkan 强制依赖 |
-| 通用 Linux（x86_64） | `flatflac-1.4.0-linux-amd64.tar.gz` | 0.15 MiB | 便携二进制包（需 glibc 2.28+ 与系统 `libFLAC`） |
+| Windows x64（GUI + CLI） | `flatflac-1.4.1-win64-standalone.zip` | 22.9 MiB | 绿色独立包（含 `FlatFLAC-GUI.exe` 与 `flatflac.exe`），无需安装 Python / Qt |
+| Windows x64（仅 CLI） | `flatflac-1.4.1-win64-cli.zip` | 0.4 MiB | 原生 `flatflac.exe` + `libFLAC.dll` |
+| Debian / Ubuntu（GUI + CLI） | `flatflac-desktop_1.4.1-1_amd64.deb` | 0.17 MiB | `sudo apt install ./flatflac-desktop_1.4.1-1_amd64.deb` |
+| Debian / Ubuntu（仅 CLI） | `flatflac_1.4.1-1_amd64.deb` | 0.14 MiB | 服务器无头版，无 X11 / Qt / Vulkan 强制依赖 |
+| 通用 Linux（x86_64） | `flatflac-1.4.1-linux-amd64.tar.gz` | 0.17 MiB | 便携二进制包（需 glibc 2.28+ 与系统 `libFLAC`） |
 
 **运行要求：** 需要支持 `x86-64-v3`（AVX2 + FMA3 + BMI2）的 CPU。GPU 加速在运行时动态加载 Vulkan 1.1 或 OpenCL 1.2，无需安装任何 GPU SDK。
 
@@ -33,11 +33,14 @@
 
 ## 桌面 GUI
 
-![FlatFLAC 1.4.0 GUI](docs/gui-zh.png)
+![FlatFLAC 1.4.1 GUI](docs/gui-zh.png)
+
+**双流文件保护。** 编码时自动校验主文件和校正数据。逐样本还原须保留两份文件。即使传入 `--force`，也不会替换任一已有目标。可改用新名称或 `--skip-existing`，GUI 会给两个文件统一编号。
 
 - **队列与体积对比：** 支持拖入文件或文件夹，实时展示单曲与总计的压缩前后体积；鼠标悬停体积可看精确字节数，悬停码率可看核心流预算与余量。
 - **安全导出：** 默认输出到 `flatflac_output`，遇到同名文件会在开始前统一弹窗预览自动编号；双击队列行可直达源文件所在目录，点击 **打开输出** 直达导出目录。
 - **档位与硬件切换：** 一键切换预设（`50 / 55 / 60 dB`、自定义 SNR 或指定码率上限）、**兼容 (2048)** 开关（适配老旧设备），以及 `自动 / CPU / GPU (Vulkan / OpenCL)` 按显卡名称选卡。
+- **双流恢复页：** 可选生成 `.flatflacc` 副流，支持 CRC-32 / SHA-256 / MD5 核对与一键无损还原（继承标签/封面的 FLAC 或 WAV）。
 - **内置极速质检页：** 拖入成品与无损原文件即可完成进程内解码、失真、削波与误差边界核验。
 
 ---
@@ -59,6 +62,11 @@ ffmpeg -i input.m4a -c:a flac -ar 48000 -ac 2 -f flac - | flatflac - --snr 55 --
 
 # 5. 独立失真与合规质检（AVX2 核心计算仅约 9–15 ms）
 flatflac output.flac --analyze input.flac --json
+
+# 6. DualStream 可逆双流归档（.flac + .flatflacc，内置 CRC-32 + SHA-256 + MD5 强核对）
+flatflac input.flac -o song.flac --auto balanced --dualstream --verify
+flatflac --verify-pair song.flac --json
+flatflac --restore song.flac -o restored.flac   # 或 -o restored.wav
 ```
 
 ### 常用参数
@@ -74,7 +82,9 @@ flatflac output.flac --analyze input.flac --json
 | `--device <idx>` / `--list-devices` | `0` | 指定 GPU 编号，或以 JSON 输出检测到的 CPU/GPU 设备列表 |
 | `-r`, `-j <N>`, `-w <N>` | `1`, 最多 `8` | 递归目录处理、并发文件数、以及所有并发任务共享的 CPU 总线程数 |
 | `--verify` / `--analyze <ref>` | 关闭 | 进程内 `libFLAC` CRC+MD5 解码 + 多线程 AVX2 失真/削波/单样本误差界核验 |
-| `--skip-existing`, `--keep-smaller`, `--in-place`, `--force`, `--dry-run` | 关闭 | 批处理安全开关（`--keep-smaller` 在成品未更小时原样拷贝无损原文件） |
+| `--dualstream`, `--correction <path>` | 关闭 | 额外生成可逆 `.flatflacc` 校正副流（主 `.flac` 逐字节不变），内置 CRC-32 + SHA-256 + MD5 |
+| `--verify-pair <main>`, `--restore <main>` | — | 校验 `.flac` + `.flatflacc` 摘要并逐样本无损还原为 `.flac`（继承标签/封面）或 `.wav` |
+| `--skip-existing`, `--keep-smaller`, `--in-place`, `-f`/`--force`, `--dry-run` | 关闭 | 批处理安全开关（`--keep-smaller` 在成品未更小时原样拷贝无损原文件） |
 | `--no-metadata`, `--no-encoder-tag`, `--json`, `-q` | 关闭 | 元数据控制、向 `stdout` 输出 JSON/NDJSON 统计（日志均走 `stderr`） |
 
 ### 输入输出与安全边界
@@ -94,17 +104,17 @@ flatflac output.flac --analyze input.flac --json
 3. **标准 FLAC 变长分帧与精修：** 在 RFC 9639 Streamable Subset 范围内搜索可变块长（512–4608 采样点，`--compat` 下固定 2048），叠加多窗切趾与受界残差精修，并在落盘前按实际编码帧长复核预算。
 4. **CPU / GPU 混合粗筛：** 长于 15 秒的曲目自动调用内嵌 Vulkan 1.1 或 OpenCL 1.2 着色器加速候选粗筛，最终帧长实测、精修与 MD5 校验始终由 CPU `libFLAC` 完成。科研复现可使用 `--backend cpu --equal-screen` 启用更宽的 `±3` 候选搜索。
 
-完整算法细节、消融数据与 JSON 字段说明见 [docs/CLI_SPEC_v1.4.zh-CN.md](docs/CLI_SPEC_v1.4.zh-CN.md) 与 [docs/DESIGN_NOTES.zh-CN.md](docs/DESIGN_NOTES.zh-CN.md)。
+完整算法、双流编码细节、消融数据与 JSON 字段说明见 [docs/CLI_SPEC_v1.4.zh-CN.md](docs/CLI_SPEC_v1.4.zh-CN.md)、[docs/DUALSTREAM_FORMAT.zh-CN.md](docs/DUALSTREAM_FORMAT.zh-CN.md) 与 [docs/DESIGN_NOTES.zh-CN.md](docs/DESIGN_NOTES.zh-CN.md)。
 
 ---
 
 ## 基准实测
 
-*以下全部为客观指标实测（`0` 核心预算超限、`0` 新增削波、`0` 误差越界、100% 通过 `flac -t`），不作主观听感透明性宣称。*
+以下实测均为 `0` 核心预算超限、`0` 新增削波、`0` 误差越界，100% 通过 `flac -t`。
 
-### 1. v1.4.0 公开基准（18 段公开音频 + 10 首全长公开曲目）
+### 1. 公开音频基准（18 段公开片段 + 10 首全长公开曲目）
 
-基于 100% 公开可复现音源——**18 段公开片段**（12 段 EBU SQAM 16b/44.1k + 2 段 Open Goldberg 24b/96k + 4 段 Live Music Archive 24b/96k）与 **10 首全长公开曲目**（共 40.2 分钟：5 首未压缩 16b/44.1k **MUSDB18-HQ** 完整歌曲 + 5 首 **Live 24/96** 现场录音），对比单遍流式 **WavPack Hybrid**（`-h -x`）与 **lossyWAV + FLAC -8** 的关闭整形（`-s0`、`-s o`）与开启整形两种模式。数值为逐曲均值共同重叠区间 BD-Rate（负值代表 FlatFLAC 更省码率；`[n]` 表示部分曲目有效重叠；[外部对比 CSV](benchmarks/public_external_v140.csv)、[内部消融 CSV](benchmarks/public_internal_v140.csv)）：
+测试集为公开音源：18 段片段（12 段 EBU SQAM 16b/44.1k、2 段 Open Goldberg 24b/96k、4 段 Live Music Archive 24b/96k）与 10 首全长曲（40.2 分钟：5 首 MUSDB18-HQ 16b/44.1k + 5 首 Live 24/96），对比单遍流式 WavPack Hybrid（`-h -x`）和 lossyWAV + FLAC -8 的关闭整形（`-s0`、`-s o`）与开启整形模式。数值为逐曲均值共同重叠区间 BD-Rate（负值表示 FlatFLAC 更省码率；`[n]` 为部分重叠曲数；[外部对比 CSV](benchmarks/public_external_v140.csv)、[内部消融 CSV](benchmarks/public_internal_v140.csv)）：
 
 | 数据集 | 对比基线 | 加权失真 | 0–20 kHz 带内 | 弱段 P10 | 4–20 kHz LSD |
 |---|---|---:|---:|---:|---:|
@@ -125,14 +135,14 @@ flatflac output.flac --analyze input.flac --json
   <img src="docs/assets/benchmarks_v140.png" alt="FlatFLAC v1.4.0 在 MUSDB18-HQ 上的率失真曲线与局部 SNR 表现" width="96%" />
 </p>
 
-- **可预期的权衡：** 在包含大段安静厅堂底噪与对白的 24-bit/96 kHz 现场录音上，整曲功率加权会优先保护弱音段（P10 省 `12.65%–18.36%`），使未加权整曲带内码率相对 WavPack 略高 `+0.68%` / `+4.05%`。相对开启噪声整形的 WavPack，4–20 kHz LSD 偏高（MUSDB18-HQ 上为 `+12.42%`）**并非**高频滚降——在 12 段 SQAM 60% 预算下，该净差值中有 **99.4%** 来自低于 `−80 dBFS` 的极弱底噪频点。
-- **内部模块收益（`v1.4.0` 对比固定 2048 方格基线）：** 仅引入棋盘格立体声量化即可在 18 段片段（`18/18`）与 10 首全长曲（`10/10`）上均节省 **−0.86%** 加权码率；若关闭侧声道模式则收益归零（`+0.09%` / `+0.00%`）。完整 `--compat`（固定 2048）节省 **−1.59%** / **−0.93%**，完整变块长节省 **−3.11%** / **−1.67%**。
-- **v1.4.0 CPU 速度**（10 首全长公开曲目，见下表测试机）：中位 **23.7× RT**（默认 `±1` 变块长）、**44.0× RT**（`--compat` 固定 2048）、**10.4× RT**（`--equal-screen`）。
+- 在含大段安静底噪和对白的 24-bit/96 kHz 现场录音上，整曲功率加权会把码率倾向弱音段（P10 省 `12.65%-18.36%`），未加权整曲带内码率相对 WavPack 高 `+0.68%` / `+4.05%`。相对开启噪声整形的 WavPack，MUSDB18-HQ 上 4-20 kHz LSD 为 `+12.42%`，在 12 段 SQAM 60% 预算下净差值中有 99.4% 来自低于 `-80 dBFS` 的弱频点。
+- 模块拆分（对比固定 2048 方格基线）：棋盘格立体声量化在两组测试集上均省 `-0.86%` 加权码率，关闭侧声道模式后为 `+0.09%` / `0.00%`。完整 `--compat` 省 `-1.59%` / `-0.93%`，变块长省 `-3.11%` / `-1.67%`。
+- 10 首全长公开曲 CPU 速度：中位 23.7x RT（默认 `±1` 变块长）、44.0x RT（`--compat` 固定 2048）、10.4x RT（`--equal-screen`）。
 
-### 2. v1.4.0 本地速度实测（`--snr 55`）与曲库压缩率
+### 2. 本地速度（`--snr 55`）、曲库压缩率与 DualStream
 
-- **测试环境：** Intel Xeon E-2176M @ 2.70 GHz（6 核 12 线程）· 48 GB DDR4-2667（双条）· NVIDIA Quadro P2000 with Max-Q Design（4 GB，驱动 582.99）· Windows 11 IoT 企业版 LTSC 24H2（Build 26100.10251，64 位）。
-- **4 首全长曲目（`v1.4.0`，`--snr 55 --verify`，共 23 分钟，编码倍率与输出码率；[CSV](benchmarks/throughput4_v140.csv)）：**
+- **测试机：** Intel Xeon E-2176M @ 2.70 GHz（6C/12T）、48 GB DDR4-2667、NVIDIA Quadro P2000 Max-Q（4 GB，驱动 582.99）、Windows 11 LTSC 24H2（Build 26100.10251）。实际速度随 CPU、GPU、内存带宽和驱动不同。
+- **4 首全长曲（`--snr 55 --verify`，共 23 分钟，编码倍率与输出码率；[CSV](benchmarks/throughput4_v140.csv)）：**
 
 | 曲目 | 规格 | 无损 `FLAC -8` | CPU AVX2 | Vulkan | OpenCL | `--compat`（VK / CPU） |
 |---|---|---:|---:|---:|---:|---:|
@@ -141,16 +151,15 @@ flatflac output.flac --analyze input.flac --json
 | tayori — 方舟 | 24b / 48k | 1,799.2k | 38.0× (`506.7k`) | **44.2× (`506.2k`)** | 41.3× (`506.2k`) | 76.5× / **82.7×** (`510.9k`) |
 | 古川本舗 & 25時 — 君の夜をくれ | 16b / 44.1k | 881.4k | 45.2× (`436.1k`) | **50.4× (`435.7k`)** | 42.3× (`435.7k`) | **79.2×** / 66.7× (`438.4k`) |
 
-- **独立 `--analyze` 质检（`v1.4.0`）：** 202 秒 24-bit/48 kHz《方舟》AVX2+FMA3 核心计算仅 **13–21 ms**（4 首曲目范围 **9.5–45.9 ms**；连同双文件 `libFLAC` CRC/MD5 解码全程约 0.45–1.41 秒）。
-- **22 首曲库压缩率 *(v1.3.0 归档，`--auto balanced` 55 dB)*：** 平均码率从 `libFLAC -8 (block 4096)` 的 **1,403.6 kbps** 降至 **454.2 kbps**（总码率 **−67.6%**，逐曲等权均值 **65.1%**，单曲 **44.4%–79.1%**；[CSV](benchmarks/private_benchmark.csv)、[块长对照](benchmarks/block_size.csv)）。
-
-> **性能说明：** CPU（AVX2）与 GPU（Vulkan/OpenCL）速度均受限于具体计算机硬件性能、内存带宽、驱动与当前系统负载，上述数据仅供参考。
+- **独立 `--analyze`：** 4 首曲目 AVX2+FMA3 计算耗时 9.5-45.9 ms（含双文件 `libFLAC` 解码共 0.45-1.41 秒）。
+- **22 首曲库（`--auto balanced`，55 dB）：** 平均码率从 `FLAC -8 (block 4096)` 的 1,403.6 kbps 降至 454.2 kbps（总码率 `-67.6%`，逐曲均值 `65.1%`，单曲 `44.4%-79.1%`；[CSV](benchmarks/private_benchmark.csv)、[块长对照](benchmarks/block_size.csv)）。
+- **DualStream（`.flatflacc`，`--snr 55`）：** 双流合计相对 `FLAC -8` 为 `+0.76%`（16-in-24）、`+2.3%-4.0%`（常规 44.1k/48k）、`+9.8%-13.9%`（安静原声 / 96k）；含完整核对还原速度 61-176x RT（WAV）/ 30-94x RT（无损 FLAC）（[设计笔记](docs/DESIGN_NOTES.zh-CN.md#9-v141单声道满幅认证与可逆-dualstreamflatflacc)）。
 
 ---
 
-## 在线社区 ABX 试听
+## 在线 ABX 试听
 
-欢迎在 6 组公开 **EBU SQAM** 音频上体验开放式盲测演示（Web Audio 原生解码 FLAC、无爆音无缝切轨；当前社区样本量不构成正式统计学结论）：**https://2080tismqz.github.io/FlatFLAC/**
+6 组公开 EBU SQAM 音频的 Web Audio 原生 FLAC 盲测页：https://2080tismqz.github.io/FlatFLAC/
 
 ---
 
@@ -176,6 +185,7 @@ python src/native/test_c_cli.py
 python src/native/test_gui_controls.py
 python src/native/test_gui_queue.py src/native/dist/win64-cli/flatflac.exe
 python src/native/test_limits.py src/native/dist/win64-cli/flatflac.exe cpu vulkan opencl
+python tests/test_dualstream.py
 ```
 
 ## 开源协议

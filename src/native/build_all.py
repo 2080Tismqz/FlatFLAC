@@ -1,4 +1,4 @@
-"""Build FlatFLAC 1.4.0 Standalone Zero-Dependency Distributions for Windows x64 and Linux x86_64.
+"""Build FlatFLAC 1.4.1 Standalone Zero-Dependency Distributions for Windows x64 and Linux x86_64.
 - Windows x64: Native C11 `flatflac.exe` + PyInstaller standalone `FlatFLAC-GUI.exe` (bundled Python + trimmed PyQt6 + icon + libFLAC.dll) -> zero Python/Qt required on target PCs!
 - Linux x86_64: Native C11 ELF + pure CLI `.deb` + Desktop `.deb` (`Depends: python3-pyqt6`) + `.tar.gz`.
 """
@@ -19,10 +19,11 @@ PROJECT = ROOT.parents[1]
 GUI = PROJECT / "cli" / "flatflac_gui.py"
 ASSETS = GUI.parent / "assets"
 DIST = ROOT / "dist"
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 SRCS = [
     ROOT / "main.c",
+    ROOT / "dualstream.c",
     ROOT / "flatflac_io.c",
     ROOT / "flatflac_engine.c",
     ROOT / "flatflac_dag_ocl.c",
@@ -141,12 +142,13 @@ def build_deb(elf_path: Path, deb_path: Path, include_gui: bool):
     desc = (
         f"Description: FlatFLAC {VERSION} native C11 CLI + Desktop GUI\n"
         f" Deterministic zero-weight RFC 9639 FLAC RDO preprocessor (AVX2+FMA3,\n"
-        f" embedded Vulkan 1.1 SPIR-V & OpenCL 1.2, fixed-2048 compat mode) with\n"
-        f" the minimalist FlatFLAC {VERSION} Qt6 desktop interface.\n"
+        f" embedded Vulkan 1.1 SPIR-V & OpenCL 1.2, fixed-2048 compat mode, opt-in\n"
+        f" DualStream .flatflacc reversible sidecar) with the FlatFLAC {VERSION} Qt6 GUI.\n"
     ) if include_gui else (
         f"Description: FlatFLAC {VERSION} native C11 CLI (headless / terminal)\n"
         f" Deterministic zero-weight RFC 9639 FLAC RDO preprocessor (AVX2+FMA3,\n"
-        f" embedded Vulkan 1.1 SPIR-V & OpenCL 1.2, fixed-2048 compat mode).\n"
+        f" embedded Vulkan 1.1 SPIR-V & OpenCL 1.2, fixed-2048 compat mode, opt-in\n"
+        f" DualStream .flatflacc reversible sidecar with MD5+SHA-256 verification).\n"
         f" Zero GUI/X11 dependencies; GPU libraries remain optional.\n"
     )
 

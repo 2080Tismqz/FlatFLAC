@@ -46,7 +46,7 @@ def run(exe, backends):
                         assert info['repair_excess_bytes'] == 0
                     assert info['verified'] and not info['new_clips'] and not info['t_viol_samples']
                     raw=f.read_bytes()
-                    assert raw[:4]==b'fLaC' and b'FlatFLAC 1.4.0' in raw
+                    assert raw[:4]==b'fLaC' and b'FlatFLAC 1.4.1' in raw
                     off=4
                     while True:
                         last=raw[off]&128

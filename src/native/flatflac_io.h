@@ -73,6 +73,7 @@ int ff_read_audio(const char *utf8_path, AudioInput *out, char *err_buf, size_t 
 int ff_detect_recompression(const AudioInput *in, char *warn_buf, size_t warn_cap);
 
 /* RFC 1321 MD5 over interleaved right-aligned 16/24-bit PCM */
+void ff_md5_bytes(const uint8_t *data, size_t size, uint8_t out[16]);
 void ff_md5_pcm(const int32_t *pcm, int32_t frames, int32_t channels, int32_t bits, uint8_t out16[16]);
 
 /* Build RFC 9639 SEEKTABLE payload for variable-blocksize frames (~1.0s interval) */
@@ -120,3 +121,8 @@ void ff_cleanup_registered_tmps(void);
 void ff_install_signal_handlers(void);
 int ff_is_aborted(void);
 double ff_now_sec(void);
+
+int decode_flac_mem(const uint8_t *, size_t, AudioInput *, char *, size_t);
+void ff_rollback_file(const char *path);
+int ff_lossless_pcm(const AudioInput *, uint8_t **, size_t *);
+int ff_lossless_pcm_with_seek(const AudioInput *a, uint8_t **out, size_t *size, uint8_t **out_st, size_t *out_st_len);

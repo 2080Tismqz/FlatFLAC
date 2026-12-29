@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.1
+
+- **Mono full-range rail and bound fix:** Replaced signed right shift in `mono_sample()` with exact floor division (`ff_floor_div_pow2`) and per-sample `s_cap` validation against `T_sub` and signed PCM rails (`24/24` mono/stereo stress pass, `0` new clips, `0` bound violations). Tested stereo main streams match 1.4.0 with the version tag disabled.
+- **DualStream sidecar (`.flatflacc`, off by default):**
+  - Added `--dualstream`, `--correction <path>`, `--verify-pair <main.flac>`, `--restore <main.flac> -o <out.flac|out.wav>`, and `-f` alias for `--force`.
+  - 140-byte little-endian `FFDS` v1 header carrying Header/Payload CRC-32, SHA-256 (`base_pcm_id`, `orig_pcm_id`), and RFC 1321 MD5 (`base_pcm_md5`, `orig_pcm_md5`). Verification and restore fail on any digest, length, CRC, or signed-rail range error; retagging main `.flac` remains valid.
+  - 256-frame residual blocks with zero-block shortcut, per-block `wasted_bits` stripping (fixes 16-in-24 bloat), Truncated Binary, Golomb-Rice, and rotated $qD_2$ stereo M/S parity coding. Includes generation self-verification and two create-only writes with rollback on main-file failure.
+  - `--restore` writes lossless `.flac` (preserving tags, cover art, cuesheet, and rebuilt `SEEKTABLE`, verified against `orig_pcm_md5`) or RIFF/WAVE `.wav`.
+  - DualStream encoding always audits the main stream. Neither file can be replaced, even with `--force`. Choose a fresh name for the pair.
+  - Added Linux non-overwrite commit fallback for filesystems without hard-link support (`EPERM`/`EOPNOTSUPP`/`EXDEV`).
+- **Desktop GUI 1.4.1 (ZH / EN):**
+  - Added DualStream tab for pair verification and one-click FLAC / WAV restore, separate DualStream toggle on Encode, pair-aware conflict numbering, and right-click queue handoff.
+  - Fixed ZH/EN header tab clipping and layout jump, stale auto-fill paths on file switch, stale KPI badges on failure, and empty-input validation.
+
 ## 1.4.0
 
 - Double-click a queue row to reveal its source file. The conflict dialog now has readable dark colors and localized controls, including expanded details.

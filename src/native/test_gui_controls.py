@@ -23,6 +23,14 @@ def run():
         win.spin_workers.setValue(32)
         app.processEvents()
         assert win.step_br.geometry().right() < win.btn_compat.geometry().left()
+        for tab_btn in (win.btn_tab_enc, win.btn_tab_ds, win.btn_tab_an):
+            assert tab_btn.width() >= tab_btn.fontMetrics().horizontalAdvance(tab_btn.text()) + 18, (tab_btn.text(), tab_btn.width())
+        seg_x0 = win.seg_wrap.geometry().x()
+        win._switch_page(1)
+        app.processEvents()
+        assert win.seg_wrap.geometry().x() == seg_x0, "Header tab bar shifted when hiding Advanced button!"
+        win._switch_page(0)
+        app.processEvents()
         for spin in [win.spin_br, win.spin_jobs, win.spin_workers]:
             assert spin.lineEdit().width() >= spin.fontMetrics().horizontalAdvance(spin.text()) + 4
         win.step_workers.minus.click()

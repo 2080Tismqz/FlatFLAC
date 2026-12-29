@@ -1,3 +1,7 @@
+#if defined(__linux__)
+#include <fcntl.h>
+#include <sys/syscall.h>
+#endif
 /* FlatFLAC Native C11 I/O, Metadata, RFC 1321 MD5, In-Process libFLAC Verifier, and Atomic File Ops */
 #include "flatflac_io.h"
 
@@ -395,7 +399,7 @@ int ff_write_file_atomic(const char *utf8_path, const uint8_t *data, size_t len,
     long id = InterlockedIncrement(&seq);
     unsigned long pid = GetCurrentProcessId();
 #else
-    long id = ++seq;
+    long id = __atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED);
     unsigned long pid = (unsigned long)getpid();
 #endif
     size_t tlen = strlen(utf8_path) + 64;
@@ -420,14 +424,14 @@ int ff_write_file_atomic(const char *utf8_path, const uint8_t *data, size_t len,
         return 4;
     }
     size_t wrote = fwrite(data, 1, len, f);
-    fflush(f);
+    int failed = fflush(f) != 0;
 #ifdef _WIN32
-    _commit(_fileno(f));
+    failed |= _commit(_fileno(f)) != 0;
 #else
-    fsync(fileno(f));
+    failed |= fsync(fileno(f)) != 0;
 #endif
-    fclose(f);
-    if (wrote != len) {
+    failed |= fclose(f) != 0;
+    if (failed || wrote != len) {
         unlink_utf8(tmp_path);
         unregister_tmp(tmp_path);
 #ifdef _WIN32
@@ -456,10 +460,36 @@ int ff_write_file_atomic(const char *utf8_path, const uint8_t *data, size_t len,
         snprintf(err_buf, err_cap, "Output already exists: %s", utf8_path);
         return 4;
     }
-    if (rename(tmp_path, utf8_path) != 0) {
-        unlink_utf8(tmp_path); unregister_tmp(tmp_path); free(tmp_path);
-        snprintf(err_buf, err_cap, "Atomic rename failed for %s", utf8_path);
-        return 4;
+    if (overwrite) {
+        if (rename(tmp_path, utf8_path) != 0) {
+            unlink_utf8(tmp_path); unregister_tmp(tmp_path); free(tmp_path);
+            snprintf(err_buf, err_cap, "Atomic rename failed for %s", utf8_path);
+            return 4;
+        }
+    } else {
+        if (link(tmp_path, utf8_path) == 0) {
+            unlink_utf8(tmp_path);
+        } else if (errno == EEXIST) {
+            unlink_utf8(tmp_path); unregister_tmp(tmp_path); free(tmp_path);
+            snprintf(err_buf, err_cap, "Output already exists: %s", utf8_path);
+            return 4;
+        } else if (errno == EPERM || errno == EOPNOTSUPP || errno == EXDEV) {
+            /* Never fall back to a replacing rename after an existence check. */
+            int moved = 0;
+#if defined(__linux__) && defined(SYS_renameat2)
+            moved = syscall(SYS_renameat2, AT_FDCWD, tmp_path, AT_FDCWD, utf8_path,
+                            1u /* RENAME_NOREPLACE */) == 0;
+#endif
+            if (!moved) {
+                unlink_utf8(tmp_path); unregister_tmp(tmp_path); free(tmp_path);
+                snprintf(err_buf, err_cap, "Atomic rename failed for %s", utf8_path);
+                return 4;
+            }
+        } else {
+            unlink_utf8(tmp_path); unregister_tmp(tmp_path); free(tmp_path);
+            snprintf(err_buf, err_cap, "Atomic commit failed for %s", utf8_path);
+            return 4;
+        }
     }
 #endif
     unregister_tmp(tmp_path);
@@ -579,6 +609,13 @@ static void md5_final(Md5Ctx *c, uint8_t out[16]) {
     memcpy(out, c->s, 16);
 }
 
+void ff_md5_bytes(const uint8_t *data, size_t size, uint8_t out[16]) {
+    Md5Ctx c;
+    md5_init(&c);
+    md5_update(&c, data, size);
+    md5_final(&c, out);
+}
+
 void ff_md5_pcm(const int32_t *pcm, int32_t frames, int32_t channels, int32_t bits, uint8_t out16[16]) {
     Md5Ctx c; md5_init(&c);
     int bps = bits / 8;
@@ -630,6 +667,13 @@ static int mem_write_cb(const void *dec, const void *frame, const int32_t *const
     (void)dec;
     MemFlacDec *d = (MemFlacDec *)cd;
     const FlacFrameHeaderPrefix *hdr = (const FlacFrameHeaderPrefix *)frame;
+    if ((d->channels && (int)hdr->channels != d->channels) ||
+        (d->bits && (int)hdr->bits_per_sample != d->bits) ||
+        (d->sample_rate && (int)hdr->sample_rate != d->sample_rate) ||
+        d->frames_got + hdr->blocksize > INT32_MAX) {
+        d->err = -10;
+        return 1;
+    }
     if (d->frames_got == 0) {
         d->sample_rate = (int32_t)hdr->sample_rate;
         d->channels = (int32_t)hdr->channels;
@@ -664,12 +708,13 @@ static void mem_err_cb(const void *dec, int status, void *cd) {
     d->err = -20;
 }
 
-static int decode_flac_mem(const uint8_t *buf, size_t len, AudioInput *out, char *err_buf, size_t err_cap) {
+int decode_flac_mem(const uint8_t *buf, size_t len, AudioInput *out, char *err_buf, size_t err_cap) {
     if (!g_dec.ready) { snprintf(err_buf, err_cap, "libFLAC decoder not initialized"); return 4; }
-    if (parse_flac_meta_buf(buf, len, &out->meta, NULL) != 0) {
+    if (len < 42 || memcmp(buf,"fLaC",4) || parse_flac_meta_buf(buf, len, &out->meta, NULL) != 0) {
         snprintf(err_buf, err_cap, "Invalid FLAC metadata header");
         return 2;
     }
+    if (!out->meta.count || out->meta.blocks[0].type != 0 || out->meta.blocks[0].len != 34) return 2;
     const uint8_t *si = out->meta.blocks[0].data;
     uint32_t sr = ((uint32_t)si[10] << 12) | ((uint32_t)si[11] << 4) | ((uint32_t)si[12] >> 4);
     int ch = ((si[12] >> 1) & 7) + 1;
@@ -682,6 +727,7 @@ static int decode_flac_mem(const uint8_t *buf, size_t len, AudioInput *out, char
     }
     MemFlacDec md = {0};
     md.buf = buf; md.len = len;
+    md.channels = ch; md.bits = bps; md.sample_rate = (int32_t)sr;
     md.expected_frames = (int64_t)total_s;
     if (total_s > 0 && total_s < (1ULL << 29)) {
         md.pcm = (int32_t *)malloc((size_t)(total_s * (uint64_t)ch) * sizeof(int32_t));
@@ -695,7 +741,7 @@ static int decode_flac_mem(const uint8_t *buf, size_t len, AudioInput *out, char
     g_dec.finish(dec);
     g_dec.dec_del(dec);
     int complete_with_trailing = (md.expected_frames > 0 && md.frames_got >= md.expected_frames && md.err == 0);
-    if ((!ok && !complete_with_trailing) || md.err != 0 || md.frames_got <= 0) {
+    if ((total_s && md.frames_got != (int64_t)total_s) || (!ok && !complete_with_trailing) || md.err != 0 || md.frames_got <= 0) {
         free(md.pcm);
         snprintf(err_buf, err_cap, "FLAC decode failed (corrupt stream)");
         return 2;
@@ -1446,3 +1492,5 @@ int ff_verify_and_score_flac(
     free(md.pcm);
     return 0;
 }
+
+void ff_rollback_file(const char *path) { unlink_utf8(path); }

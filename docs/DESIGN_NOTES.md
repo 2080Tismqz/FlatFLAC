@@ -130,8 +130,27 @@ To separate whole-file allocation from psychoacoustic noise shaping, `v1.4.0` wa
   <img src="assets/benchmarks_v140.png" alt="FlatFLAC v1.4.0 MUSDB18-HQ rate-distortion and local 4.5-s SNR profile" width="94%" />
 </p>
 
-- Against unshaped peers, FlatFLAC reduces weighted-distortion bitrate by **`7.29%–22.69%`** and quiet-passage P10 bitrate by **`10.47%–26.18%`**.
-- **Explicit trade-offs:** On live 24-bit/96 kHz concert tracks with quiet hall ambience and spoken banter, power weighting (`alpha = 0.8`) shifts bits to quiet sections (`−12.65%` to `−18.36%` P10) at a small unweighted whole-track IB cost (`+0.68%` / `+4.05%` vs. WavPack). On 12 SQAM clips at 60% budget, **99.4%** of the net 4–20 kHz LSD gap vs. shaped WavPack resides in quiet bins below `−80 dBFS`, and ITU-R BS.1387-2 PEAQ Basic saturates at `0.000` clipped ODG on `10/12` clips (so no perceptual superiority claim is made).
+- Against unshaped peers, FlatFLAC reduces weighted-distortion bitrate by `7.29%-22.69%` and quiet-passage P10 bitrate by `10.47%-26.18%`.
+- On live 24-bit/96 kHz concert tracks with quiet ambience and speech, power weighting (`alpha = 0.8`) shifts bits to quiet sections (`-12.65%` to `-18.36%` P10) at `+0.68%` / `+4.05%` unweighted IB bitrate vs. WavPack. On 12 SQAM clips at 60% budget, 99.4% of the net 4-20 kHz LSD difference vs. shaped WavPack resides in bins below `-80 dBFS`; PEAQ Basic saturates at `0.000` clipped ODG on `10/12` clips.
+
+---
+
+## 9. v1.4.1: Mono Rail Certification & Reversible DualStream (`.flatflacc`)
+
+### 9.1 Mono Full-Range Rail & $T_{ijh}$ Certification
+In `v1.4.0`, mono quantization used a signed right shift and an approximate per-subblock peak check. On full-range mono signals near `-2^(b-1)`, interior samples could round onto the negative rail (new clips) or step inward by `step - 1 > T_sub`. `v1.4.1` replaces this with exact floor division (`ff_floor_div_pow2`) and per-sample shift-cap certification (`s_cap[f]`) checking `|q - v| <= T_sub`, signed range, and zero new clips (`24/24` stress pass across 16/24-bit and 44.1/48/96 kHz; stereo output matches `v1.4.0` byte-for-byte).
+
+### 9.2 DualStream (`.flatflacc`) Residual Codec & Overhead Analysis
+When `--dualstream` is enabled (off by default), the main `.flac` stream stays byte-identical and signed integer residuals $E = X - Y$ are stored in a 140-byte-header `FFDS` v1 sidecar ([DUALSTREAM_FORMAT.md](DUALSTREAM_FORMAT.md)):
+
+- **PCM-bound integrity:** Pairing binds to decoded PCM via SHA-256 (`base_pcm_id`, `orig_pcm_id`), RFC 1321 MD5 (`base_pcm_md5`, `orig_pcm_md5`), and header/payload CRC-32. Any mismatch, truncation, trailing byte, or `int64` signed-rail overflow (`Y + E` out of range, no saturation) fails verification/restore; editing tags or cover art on main `.flac` stays valid.
+- **Residual coding (256-frame blocks):**
+  1. **Per-block `wasted_bits` (`tz`) stripping:** Removes trailing zero bits in 16-in-24 / 20-in-24 masters (for example, reducing a 16-in-24 track's `.flatflacc` from `48.97 MB` / `+75.7%` to `19.86 MB` / `+0.76%` pair overhead vs. source lossless FLAC).
+  2. **Range-tight Truncated Binary (`[min_v .. max_v]`):** Uniform quantization error $E \in [-q/2,\, +q/2]$ has $q + 1$ values; fixed-width ZigZag wastes ~1 bit/sample on the single `+q/2` boundary value. Phased-in binary removes that extra bit.
+  3. **Rotated $qD_2$ stereo M/S parity bijection:** On odd checkerboard frames, $(E_L, E_R)$ lies in the rotated diamond $|E_L| + |E_R| \le q$. Mapping $(e_m, e_{s,h}) = (l_s + r_s,\; (l_s - r_s - (e_m \bmod 2))/2)$ aligns the diamond to the axes without parity redundancy; each stereo block picks the smaller of independent L/R vs. rotated M/S.
+- **Two-stage overhead:** Across 6 full-length 44.1k/16b-96k/24b tracks at `--snr 55`, the residual codec beats `flac -5(E)` directly on `E` (`19.52` vs. `19.85 MB` on acoustic 16b; `62.58` vs. `62.94 MB` on 96k/24b). Pair size vs. lossless `FLAC -8` is `+0.76%` (16-in-24), `+2.3%-4.0%` (typical 44.1k/48k), and `+9.8%-13.9%` (quiet acoustic / low-passed 96k/24b, where independent-main quantization noise slightly lowers LPC predictability relative to coupled-state WavPack Hybrid `.wv+.wvc`, while keeping standard FLAC decoding).
+- **Decode and restore speed (6 alternating rounds):** Standalone main `.flac` decode matches `1.4.0` (`252-705x RT`); verified restore runs at `61-176x RT` to WAV and `30-94x RT` to lossless FLAC (with inherited tags/cover art and rebuilt `SEEKTABLE`).
+
 
 
 
